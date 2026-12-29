@@ -1,0 +1,3 @@
+# Robots.txt - Dibuat otomatis oleh Sistem
+User-agent: *
+Disallow: /

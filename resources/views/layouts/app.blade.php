@@ -1,0 +1,7 @@
+<x-layouts::app.sidebar :title="$title ?? null">
+    <flux:main class="!p-0 flex flex-col flex-1 min-h-0">
+        {{ $slot }}
+    </flux:main>
+</x-layouts::app.sidebar>
+
+<x-image-lightbox />
