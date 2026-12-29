@@ -851,6 +851,245 @@ window.imageCropperData = (wireModel = 'image', nameModel = null, cropperId = nu
     };
 };
 
+window.commentComposerComponent = function (users = []) {
+    return {
+        showEmojiPicker: false,
+        mentionOpen: false,
+        mentionMode: 'typing',
+        mentionQuery: '',
+        mentionStartIndex: null,
+        mentionActiveIndex: 0,
+        mentionSearch: '',
+        commentDraft: '',
+        users: Array.isArray(users) ? users : [],
+
+        init() {
+            this.commentDraft = this.$wire.newComment || '';
+            this.$watch('$wire.newComment', (val) => {
+                this.commentDraft = val || '';
+            });
+
+            if (!customElements.get('emoji-picker')) {
+                const s = document.createElement('script');
+                s.type = 'module';
+                s.src = 'https://cdn.jsdelivr.net/npm/emoji-picker-element@1/index.js';
+                document.head.appendChild(s);
+            }
+
+            this.$refs.emojiPicker?.addEventListener('emoji-click', (event) => {
+                const textarea = this.$refs.textarea;
+                if (!textarea) return;
+                const start = textarea.selectionStart ?? textarea.value.length;
+                const end = textarea.selectionEnd ?? textarea.value.length;
+                const text = textarea.value;
+                const updated = text.slice(0, start) + event.detail.unicode + text.slice(end);
+                textarea.value = updated;
+                this.commentDraft = updated;
+                const nextPos = start + event.detail.unicode.length;
+                textarea.focus();
+                textarea.setSelectionRange(nextPos, nextPos);
+                textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                this.showEmojiPicker = false;
+            });
+        },
+
+        get filteredUsers() {
+            const q = (this.mentionMode === 'button' ? this.mentionSearch : this.mentionQuery).trim().toLowerCase();
+            if (!q) return this.users;
+            return this.users.filter((u) =>
+                (u.name && u.name.toLowerCase().includes(q)) ||
+                (u.email && u.email.toLowerCase().includes(q))
+            );
+        },
+
+        get detectedMentions() {
+            const text = (this.commentDraft || '').toLowerCase();
+            if (!text.includes('@')) return [];
+            const sorted = [...this.users].sort((a, b) => (b.name?.length || 0) - (a.name?.length || 0));
+            const found = [];
+            let masked = text;
+            for (const u of sorted) {
+                if (!u.name) continue;
+                const escaped = u.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const re = new RegExp('(^|[\\s(\\[{"\'])@' + escaped + '(?=$|[\\s.,!?:;\\)\\]}"\'])', 'i');
+                if (re.test(masked)) {
+                    found.push(u);
+                    masked = masked.replace(re, '$1 ');
+                }
+            }
+            return found;
+        },
+
+        onTextareaInput(e) {
+            this.commentDraft = e.target.value;
+            this.checkMentionTrigger();
+        },
+
+        checkMentionTrigger() {
+            const ta = this.$refs.textarea;
+            if (!ta) return;
+            const pos = ta.selectionStart ?? ta.value.length;
+            const before = ta.value.slice(0, pos);
+            const match = before.match(/(?:^|[\s(\[{"'])@([^\n@]{0,30})$/);
+
+            if (match) {
+                const query = match[1];
+                const atPos = before.lastIndexOf('@');
+                const hasMatches = this.users.some((u) => u.name && u.name.toLowerCase().includes(query.trim().toLowerCase()));
+
+                if (query.includes(' ') && !hasMatches) {
+                    if (this.mentionMode === 'typing') {
+                        this.mentionOpen = false;
+                    }
+                    return;
+                }
+
+                this.mentionMode = 'typing';
+                this.mentionQuery = query;
+                this.mentionStartIndex = atPos;
+                this.mentionActiveIndex = 0;
+                this.mentionOpen = true;
+                this.showEmojiPicker = false;
+            } else if (this.mentionMode === 'typing') {
+                this.mentionOpen = false;
+                this.mentionQuery = '';
+                this.mentionStartIndex = null;
+            }
+        },
+
+        toggleMentionButton() {
+            if (this.mentionOpen && this.mentionMode === 'button') {
+                this.closeMention();
+                return;
+            }
+            this.mentionMode = 'button';
+            this.mentionSearch = '';
+            this.mentionActiveIndex = 0;
+            this.mentionOpen = true;
+            this.showEmojiPicker = false;
+            this.$nextTick(() => this.$refs.mentionSearchInput?.focus());
+        },
+
+        closeMention() {
+            this.mentionOpen = false;
+            this.mentionQuery = '';
+            this.mentionSearch = '';
+            this.mentionStartIndex = null;
+            this.mentionActiveIndex = 0;
+        },
+
+        onTextareaKeydown(e) {
+            if (this.mentionOpen && this.mentionMode === 'typing') {
+                const list = this.filteredUsers;
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (list.length > 0) this.mentionActiveIndex = (this.mentionActiveIndex + 1) % list.length;
+                    this.scrollActiveMentionIntoView();
+                    return;
+                }
+                if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (list.length > 0) this.mentionActiveIndex = (this.mentionActiveIndex - 1 + list.length) % list.length;
+                    this.scrollActiveMentionIntoView();
+                    return;
+                }
+                if ((e.key === 'Enter' || e.key === 'Tab') && list.length > 0) {
+                    e.preventDefault();
+                    const chosen = list[this.mentionActiveIndex] || list[0];
+                    if (chosen) this.insertMention(chosen.name);
+                    return;
+                }
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    this.closeMention();
+                    return;
+                }
+            }
+
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault();
+                if (this.commentDraft.trim() || this.$wire.commentAttachmentFile) {
+                    this.$wire.addComment();
+                }
+            }
+        },
+
+        onButtonSearchKeydown(e) {
+            const list = this.filteredUsers;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (list.length > 0) this.mentionActiveIndex = (this.mentionActiveIndex + 1) % list.length;
+                this.scrollActiveMentionIntoView();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (list.length > 0) this.mentionActiveIndex = (this.mentionActiveIndex - 1 + list.length) % list.length;
+                this.scrollActiveMentionIntoView();
+            } else if (e.key === 'Enter' && list.length > 0) {
+                e.preventDefault();
+                const chosen = list[this.mentionActiveIndex] || list[0];
+                if (chosen) this.insertMention(chosen.name);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                this.closeMention();
+                this.$refs.textarea?.focus();
+            }
+        },
+
+        scrollActiveMentionIntoView() {
+            this.$nextTick(() => {
+                const container = this.$refs.mentionList;
+                if (!container) return;
+                const activeEl = container.querySelector('[data-mention-active="true"]');
+                if (activeEl) activeEl.scrollIntoView({ block: 'nearest' });
+            });
+        },
+
+        insertMention(name) {
+            const ta = this.$refs.textarea;
+            if (!ta) return;
+            const text = ta.value;
+            const start = ta.selectionStart ?? text.length;
+            const end = ta.selectionEnd ?? text.length;
+
+            let updated = '';
+            let newCursorPos = 0;
+
+            if (this.mentionOpen && this.mentionMode === 'typing' && this.mentionStartIndex !== null) {
+                const insertion = '@' + name + ' ';
+                updated = text.slice(0, this.mentionStartIndex) + insertion + text.slice(end);
+                newCursorPos = this.mentionStartIndex + insertion.length;
+            } else {
+                const needsSpace = start > 0 && !/[\s(\[{"']/.test(text[start - 1]);
+                const insertion = (needsSpace ? ' @' : '@') + name + ' ';
+                updated = text.slice(0, start) + insertion + text.slice(end);
+                newCursorPos = start + insertion.length;
+            }
+
+            ta.value = updated;
+            this.commentDraft = updated;
+            this.closeMention();
+            ta.focus();
+            ta.setSelectionRange(newCursorPos, newCursorPos);
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+        },
+
+        highlightMatch(name) {
+            const safe = String(name || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+            const q = (this.mentionMode === 'button' ? this.mentionSearch : this.mentionQuery).trim();
+            if (!q) return safe;
+            const escapedQ = q
+                .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+            return safe.replace(new RegExp('(' + escapedQ + ')', 'ig'), '<mark class="bg-indigo-100 dark:bg-indigo-500/30 text-indigo-700 dark:text-indigo-200 rounded px-0.5 font-bold">$1</mark>');
+        }
+    };
+};
+
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { });
