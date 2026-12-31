@@ -39,8 +39,17 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
 
         Fortify::authenticateUsing(function (Request $request) {
-            $user = User::where('email', $request->email)
-                ->orWhere('username', $request->email)
+            $login = trim((string) $request->input('email', ''));
+            if ($login === '') {
+                return null;
+            }
+
+            $normalized = Str::lower($login);
+            $user = User::whereRaw('LOWER(email) = ?', [$normalized])
+                ->orWhere(function ($q) use ($normalized) {
+                    $q->whereNotNull('username')
+                        ->whereRaw('LOWER(username) = ?', [$normalized]);
+                })
                 ->first();
 
             if ($user && Hash::check($request->password, $user->password)) {

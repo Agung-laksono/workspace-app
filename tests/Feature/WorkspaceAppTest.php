@@ -35,15 +35,16 @@ class WorkspaceAppTest extends TestCase
         $this->get('/')->assertRedirect('/login');
         $this->get('/login')
             ->assertOk()
-            ->assertSee('<select', false)
-            ->assertSee('dropdown@example.com');
+            ->assertSee('name="email"', false)
+            ->assertDontSee('<select', false)
+            ->assertDontSee('dropdown@example.com');
         $this->get('/register')->assertNotFound();
     }
 
     public function test_user_can_login_with_email_or_username(): void
     {
         $user = User::factory()->create([
-            'username' => 'joko123',
+            'username' => 'Joko123',
             'email' => 'joko@example.com',
             'password' => bcrypt('password123'),
         ]);
@@ -51,6 +52,16 @@ class WorkspaceAppTest extends TestCase
 
         $this->post('/login', [
             'email' => 'joko123',
+            'password' => 'password123',
+        ])->assertRedirect(route('workspaces.index'));
+
+        $this->assertAuthenticatedAs($user);
+
+        $this->post('/logout');
+        $this->assertGuest();
+
+        $this->post('/login', [
+            'email' => 'joko@example.com',
             'password' => 'password123',
         ])->assertRedirect(route('workspaces.index'));
 

@@ -33,7 +33,7 @@
                 required
                 autofocus
                 autocomplete="username"
-                placeholder="email@example.com"
+                placeholder="email@example.com / username"
             />
 
             <div class="relative">
