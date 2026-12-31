@@ -13,12 +13,15 @@ use App\Models\TaskAttachment;
 use App\Models\TaskUrl;
 use App\Models\TaskActivity;
 use App\Models\TaskLabel;
+use App\Models\TaskLink;
+use App\Models\TaskTimeLog;
 use App\Models\KeyResult;
 use App\Models\Workspace;
 use App\Models\WorkspaceColumn;
 use App\Support\HtmlSanitizer;
 use App\Support\ImageUploadHelper;
 use Illuminate\Support\Carbon;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\WithFileUploads;
 use Livewire\Volt\Component;
@@ -47,6 +50,15 @@ new class extends Component {
     public bool $showProjectModal = false;
     public bool $showRichEditorModal = false;
 
+    // Phase 1 & 2 PM State
+    public string $manualTimeDate = '';
+    public string $manualTimeStart = '';
+    public string $manualTimeEnd = '';
+    public string $newLinkRelation = 'blocked_by';
+    public string $newLinkTargetTaskId = '';
+    public string $linkSearchQuery = '';
+    public string $revisionNote = '';
+
     // Triggered when opened
     #[\Livewire\Attributes\On('open-task-modal')]
     public function openModal($taskId, $columns = []) {
@@ -68,9 +80,15 @@ new class extends Component {
             return;
         }
 
-        $this->availableLabels = TaskLabel::all()->toArray();
+        $this->availableLabels = TaskLabel::forWorkspace($workspaceId)->get()->toArray();
         $this->newSubtaskTitle = '';
         $this->newComment = '';
+        $this->manualTimeDate = now()->format('Y-m-d');
+        $this->manualTimeStart = '';
+        $this->manualTimeEnd = '';
+        $this->newLinkTargetTaskId = '';
+        $this->linkSearchQuery = '';
+        $this->revisionNote = '';
         $this->showProjectModal = true;
         $this->dispatch('task-loaded');
     }
@@ -158,7 +176,9 @@ new class extends Component {
             'comments.parent.user',
             'attachments', 
             'urls',
-            'timeLogs',
+            'timeLogs.user',
+            'linkedTo.toProject.workspaceColumn',
+            'linkedFrom.fromProject.workspaceColumn',
             'activities.user'
         ]);
 
@@ -176,12 +196,15 @@ new class extends Component {
                 'assignees',
                 'labels',
                 'keyResults.objective',
+                'workspaceColumn',
                 'subtasks' => fn ($q) => $this->applySubtaskTreeQuery($q),
                 'comments.user',
                 'comments.parent.user',
                 'attachments',
                 'urls',
-                'timeLogs',
+                'timeLogs.user',
+                'linkedTo.toProject.workspaceColumn',
+                'linkedFrom.fromProject.workspaceColumn',
                 'activities.user'
             ]);
 
@@ -191,7 +214,14 @@ new class extends Component {
             ]);
 
             $this->selectedProject = $task->toArray();
+            $this->selectedProject['priority'] = Task::normalizePriority($this->selectedProject['priority'] ?? null);
+            $this->tempDescription = (string) ($this->selectedProject['description'] ?? '');
             
+            // Sort time logs newest first
+            if (isset($this->selectedProject['time_logs'])) {
+                usort($this->selectedProject['time_logs'], fn($a, $b) => strtotime($b['created_at']) - strtotime($a['created_at']));
+            }
+
             // Sort activities newest first
             if (isset($this->selectedProject['activities'])) {
                 usort($this->selectedProject['activities'], function($a, $b) {
@@ -494,7 +524,13 @@ new class extends Component {
 
     private function applySubtaskTreeQuery($query)
     {
-        return $query->with('children.children.children.children')
+        return $query->with([
+                'assignee:id,name,avatar',
+                'children.assignee:id,name,avatar',
+                'children.children.assignee:id,name,avatar',
+                'children.children.children.assignee:id,name,avatar',
+                'children.children.children.children.assignee:id,name,avatar',
+            ])
             ->whereNull('parent_id')
             ->orderBy('position', 'asc')
             ->orderBy('created_at', 'asc');
@@ -884,8 +920,14 @@ new class extends Component {
     public function updateProjectField($field, $value) {
         if (!$this->canEditSelectedTask()) return;
 
-        $allowedFields = ['title', 'description', 'priority', 'due_date', 'start_date', 'platform', 'budget', 'workspace_column_id'];
+        $allowedFields = ['title', 'description', 'priority', 'due_date', 'start_date', 'platform', 'budget', 'estimated_minutes', 'workspace_column_id'];
         if (!in_array($field, $allowedFields, true)) return;
+
+        $leaderOnlyFields = ['description', 'priority', 'due_date', 'start_date', 'platform', 'budget', 'estimated_minutes'];
+        if (in_array($field, $leaderOnlyFields, true) && !$this->isWorkspaceAdminOrLeader()) {
+            \Flux::toast('Hanya Leader/Admin yang dapat mengubah pengaturan ini.', variant: 'danger');
+            return;
+        }
 
         $task = Task::where('workspace_id', $this->getWorkspaceId())->find($this->selectedProject['id']);
         if (!$task) return;
@@ -894,8 +936,17 @@ new class extends Component {
             return;
         }
 
-        if ($field === 'priority' && !in_array($value, ['critical', 'high', 'normal', 'low'], true)) {
-            return;
+        if ($field === 'priority') {
+            if ($value === 'medium') {
+                $value = 'normal';
+            }
+            if (!in_array($value, ['critical', 'high', 'normal', 'low'], true)) {
+                return;
+            }
+        }
+
+        if ($field === 'estimated_minutes') {
+            $value = ($value === '' || $value === null) ? null : max(0, min(100000, (int) $value));
         }
 
         if (in_array($field, ['due_date', 'start_date'], true) && !empty($value)) {
@@ -904,13 +955,23 @@ new class extends Component {
             } catch (\Throwable) {
                 return;
             }
+
+            if ($field === 'start_date' && $task->due_date && Carbon::parse($value)->gt($task->due_date)) {
+                \Flux::toast('Start date tidak boleh melebihi due date.', variant: 'warning');
+                return;
+            }
+            if ($field === 'due_date' && $task->start_date && Carbon::parse($value)->lt($task->start_date)) {
+                \Flux::toast('Due date tidak boleh lebih awal dari start date.', variant: 'warning');
+                return;
+            }
         }
 
         if ($field === 'description') {
             $value = HtmlSanitizer::clean($value);
         }
 
-        $updatePayload = [$field => $value ?: null];
+        $updatePayload = [$field => ($value === '' || $value === null) ? null : $value];
+        $columnMoved = false;
 
         if ($field === 'workspace_column_id') {
             $newCol = WorkspaceColumn::where('workspace_id', $task->workspace_id)->find($value);
@@ -927,25 +988,16 @@ new class extends Component {
                 }
             }
 
-            $oldCol = WorkspaceColumn::find($task->workspace_column_id);
             $isMovingToDone = ($newCol->type ?? 'normal') === 'done';
-            $isMovingFromDone = ($oldCol?->type ?? 'normal') === 'done';
             $updatePayload['completed_at'] = $isMovingToDone ? now() : null;
-
-            if ($isMovingToDone && !$isMovingFromDone) {
-                $task->load('keyResults');
-                foreach ($task->keyResults as $kr) {
-                    $kr->increment('current_value', $kr->pivot->contribution ?? 1);
-                }
-            } elseif ($isMovingFromDone && !$isMovingToDone) {
-                $task->load('keyResults');
-                foreach ($task->keyResults as $kr) {
-                    $kr->update(['current_value' => max($kr->start_value, $kr->current_value - ($kr->pivot->contribution ?? 1))]);
-                }
-            }
+            $columnMoved = (int) $task->workspace_column_id !== (int) $newCol->id;
         }
 
         $task->update($updatePayload);
+
+        if ($columnMoved) {
+            $task->recalculateLinkedKeyResults();
+        }
         
         if ($field === 'title') {
             $this->recordActivity($task->id, 'Mengubah judul task menjadi: ' . $value);
@@ -989,19 +1041,134 @@ new class extends Component {
             ->first();
 
         if (!$archiveCol) {
-            \Flux::toast('Kolom bertipe Arsip belum tersedia di workspace ini.', variant: 'warning');
-            return;
+            $maxPos = WorkspaceColumn::where('workspace_id', $task->workspace_id)->max('position') ?? -1;
+            $archiveCol = WorkspaceColumn::create([
+                'workspace_id' => $task->workspace_id,
+                'title' => 'Arsip',
+                'color' => 'zinc',
+                'position' => $maxPos + 1,
+                'type' => 'arsip',
+                'is_hidden' => true,
+            ]);
         }
 
-        $task->update(['workspace_column_id' => $archiveCol->id]);
+        $task->update([
+            'workspace_column_id' => $archiveCol->id,
+            'last_significant_update_at' => now(),
+        ]);
+        $task->recalculateLinkedKeyResults();
         $this->recordActivity($task->id, 'Mengarsipkan tugas ke kolom ' . $archiveCol->title);
         $this->broadcastTaskUpdated('task_moved');
         $this->showProjectModal = false;
         \Flux::toast('Tugas berhasil diarsipkan.', variant: 'success');
     }
 
+    public function softDeleteTask(): void
+    {
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
+        $task = Task::where('workspace_id', $this->getWorkspaceId())->find($this->selectedProject['id']);
+        if (!$task) return;
+
+        $taskTitle = $task->title;
+        $this->recordActivity($task->id, "Memindahkan tugas '{$taskTitle}' ke Trash");
+        $task->delete();
+        $task->recalculateLinkedKeyResults();
+
+        $this->selectedProject = null;
+        $this->showProjectModal = false;
+        $this->dispatch('task-updated');
+        $this->dispatch('kanban-reinit');
+        \Flux::toast('Tugas dipindahkan ke Trash.', variant: 'success');
+    }
+
+    public function approveReviewTask(): void
+    {
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
+        $task = Task::where('workspace_id', $this->getWorkspaceId())->find($this->selectedProject['id']);
+        if (!$task) return;
+
+        $doneCol = WorkspaceColumn::where('workspace_id', $task->workspace_id)
+            ->where('type', 'done')
+            ->whereDoesntHave('children')
+            ->orderBy('position')
+            ->first();
+
+        if (!$doneCol) {
+            \Flux::toast('Belum ada kolom bertipe Done di workspace ini.', variant: 'warning');
+            return;
+        }
+
+        $task->update([
+            'workspace_column_id' => $doneCol->id,
+            'completed_at' => now(),
+            'last_significant_update_at' => now(),
+        ]);
+        $task->recalculateLinkedKeyResults();
+        $this->recordActivity($task->id, 'Menyetujui review & memindahkan tugas ke ' . $doneCol->title);
+        $this->loadTask($task->id);
+        $this->dispatch('kanban-reinit');
+        $this->broadcastTaskUpdated('task_moved');
+        \Flux::toast('Review disetujui! Tugas selesai.', variant: 'success');
+    }
+
+    public function requestRevisionTask(): void
+    {
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
+        $task = Task::with(['assignees', 'workspace'])->where('workspace_id', $this->getWorkspaceId())->find($this->selectedProject['id']);
+        if (!$task) return;
+
+        $note = trim($this->revisionNote);
+        if ($note === '') {
+            \Flux::toast('Tuliskan catatan revisi terlebih dahulu.', variant: 'warning');
+            return;
+        }
+
+        $workCol = WorkspaceColumn::where('workspace_id', $task->workspace_id)
+            ->where('type', 'normal')
+            ->whereDoesntHave('children')
+            ->orderByDesc('position')
+            ->first()
+            ?? WorkspaceColumn::where('workspace_id', $task->workspace_id)
+                ->where('id', '!=', $task->workspace_column_id)
+                ->whereDoesntHave('children')
+                ->orderBy('position')
+                ->first();
+
+        if ($workCol) {
+            $task->update([
+                'workspace_column_id' => $workCol->id,
+                'completed_at' => null,
+                'last_significant_update_at' => now(),
+            ]);
+            $task->recalculateLinkedKeyResults();
+        }
+
+        TaskComment::create([
+            'task_id' => $task->id,
+            'user_id' => auth()->id(),
+            'content' => "[REVISI] {$note}",
+        ]);
+
+        $actor = auth()->user();
+        foreach ($task->assignees as $assignee) {
+            if ((int) $assignee->id !== (int) $actor->id) {
+                WorkspaceNotificationService::send(
+                    $assignee,
+                    new TaskCommentedNotification($task, $actor, "[REVISI] {$note}", false)
+                );
+            }
+        }
+
+        $this->recordActivity($task->id, 'Meminta revisi & mengembalikan tugas: ' . \Illuminate\Support\Str::limit($note, 60));
+        $this->revisionNote = '';
+        $this->loadTask($task->id);
+        $this->dispatch('kanban-reinit');
+        $this->broadcastTaskUpdated('task_moved');
+        \Flux::toast('Permintaan revisi dikirim.', variant: 'info');
+    }
+
     public function saveRichDescription() {
-        if (!$this->canEditSelectedTask()) return;
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
         $cleaned = HtmlSanitizer::clean($this->tempDescription);
         $this->updateProjectField('description', $cleaned);
         
@@ -1014,7 +1181,7 @@ new class extends Component {
 
     public function savePlainDescription(string $content): void
     {
-        if (!$this->canEditSelectedTask()) return;
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
         $cleaned = HtmlSanitizer::clean(trim($content));
         $this->updateProjectField('description', $cleaned);
         $this->extractUrlsFromText((string) $cleaned, $this->selectedProject['id']);
@@ -1022,7 +1189,7 @@ new class extends Component {
     }
 
     public function openRichEditor($currentDescription) {
-        if (!$this->canEditSelectedTask()) return;
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
         $this->tempDescription = $currentDescription;
         $this->showRichEditorModal = true;
     }
@@ -1329,7 +1496,7 @@ new class extends Component {
     }
 
     public function toggleAssignee($userId) {
-        if (!$this->canEditSelectedTask()) return;
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
         $task = Task::where('workspace_id', $this->getWorkspaceId())->find($this->selectedProject['id']);
         $user = User::find($userId);
         if (!$task || !$user) return;
@@ -1354,8 +1521,8 @@ new class extends Component {
     }
 
     public function toggleLabel($labelId) {
-        if (!$this->canEditSelectedTask()) return;
-        if (!TaskLabel::whereKey($labelId)->exists()) return;
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
+        if (!TaskLabel::forWorkspace($this->getWorkspaceId())->whereKey($labelId)->exists()) return;
         $task = Task::where('workspace_id', $this->getWorkspaceId())->find($this->selectedProject['id']);
         if ($task) {
             $task->labels()->toggle($labelId);
@@ -1519,18 +1686,20 @@ new class extends Component {
     }
 
     public function createLabel($name, $color) {
-        if (!$this->canEditSelectedTask()) return;
+        if (!$this->isWorkspaceAdminOrLeader()) return;
         $name = trim($name);
         if (empty($name)) return;
         $safeColor = ImageUploadHelper::isValidHexColor($color) ? trim($color) : '#6366f1';
+        $workspaceId = $this->getWorkspaceId();
         
         $label = TaskLabel::create([
+            'workspace_id' => $workspaceId,
             'name' => $name,
             'color' => $safeColor,
         ]);
         
         if ($this->selectedProject) {
-            $project = Task::where('workspace_id', $this->getWorkspaceId())->find($this->selectedProject['id']);
+            $project = Task::where('workspace_id', $workspaceId)->find($this->selectedProject['id']);
             if ($project) {
                 $project->labels()->attach($label->id);
                 $this->loadTask($project->id);
@@ -1538,18 +1707,22 @@ new class extends Component {
             }
         }
         
-        $this->availableLabels = TaskLabel::all()->toArray();
+        $this->availableLabels = TaskLabel::forWorkspace($workspaceId)->get()->toArray();
     }
 
     public function deleteLabel($id) {
         if (!$this->isWorkspaceAdminOrLeader()) return;
-        $label = TaskLabel::find($id);
+        $workspaceId = $this->getWorkspaceId();
+        $label = TaskLabel::forWorkspace($workspaceId)->find($id);
         if ($label) {
-            // Unlink from all tasks first just to be safe
+            if ($label->workspace_id === null && !auth()->user()?->hasRole('Super Admin')) {
+                \Flux::toast('Label global hanya dapat dihapus oleh Super Admin.', variant: 'warning');
+                return;
+            }
             $label->tasks()->detach();
             $label->delete();
             
-            $this->availableLabels = TaskLabel::all()->toArray();
+            $this->availableLabels = TaskLabel::forWorkspace($workspaceId)->get()->toArray();
             
             if ($this->selectedProject) {
                 $task = Task::with('labels')->find($this->selectedProject['id']);
@@ -1560,8 +1733,352 @@ new class extends Component {
         }
     }
 
-    public function linkKeyResult($keyResultId) {
+    // --- Subtask Assignee & Due Date (Phase 2) ---
+
+    public function assignSubtask($subtaskId, $userId): void
+    {
         if (!$this->canEditSelectedTask()) return;
+        $taskId = $this->selectedProject['id'] ?? null;
+        if (!$taskId) return;
+
+        $subtask = TaskSubtask::where('task_id', $taskId)->find($subtaskId);
+        if (!$subtask) return;
+
+        $assigneeId = empty($userId) ? null : (int) $userId;
+        if ($assigneeId !== null) {
+            $allowed = collect($this->workspaceUsers)->pluck('id')->map(fn ($id) => (int) $id)->contains($assigneeId);
+            if (!$allowed) return;
+        }
+
+        $subtask->update(['assignee_id' => $assigneeId]);
+        $this->recordActivity($taskId, "Mengatur penanggung jawab subtask: {$subtask->title}");
+        $this->loadTask($taskId);
+        $this->broadcastTaskUpdated();
+    }
+
+    public function updateSubtaskDueDate($subtaskId, $dueDate): void
+    {
+        if (!$this->canEditSelectedTask()) return;
+        $taskId = $this->selectedProject['id'] ?? null;
+        if (!$taskId) return;
+
+        $subtask = TaskSubtask::where('task_id', $taskId)->find($subtaskId);
+        if (!$subtask) return;
+
+        $parsed = null;
+        if (!empty($dueDate)) {
+            try {
+                $parsed = Carbon::parse($dueDate)->format('Y-m-d');
+            } catch (\Throwable) {
+                return;
+            }
+        }
+
+        $subtask->update(['due_date' => $parsed]);
+        $this->recordActivity($taskId, "Mengatur deadline subtask: {$subtask->title}");
+        $this->loadTask($taskId);
+        $this->broadcastTaskUpdated();
+    }
+
+    // --- Time Tracking (Append-Only / Immutable) ---
+
+    private function canLogTimeOnSelectedTask(): bool
+    {
+        if (!$this->selectedProject) return false;
+        $task = Task::with('workspaceColumn')->where('workspace_id', $this->getWorkspaceId())->find($this->selectedProject['id']);
+        return $task ? $this->canAccessWorkspaceTask($task) && $this->getWorkspaceRole() !== 'pengawas' : false;
+    }
+
+    public function startTimer(): void
+    {
+        if (!$this->canLogTimeOnSelectedTask()) return;
+        $taskId = $this->selectedProject['id'];
+        $task = Task::with('workspaceColumn')->where('workspace_id', $this->getWorkspaceId())->find($taskId);
+        if (!$task) return;
+
+        $existing = TaskTimeLog::where('task_id', $taskId)
+            ->where('user_id', auth()->id())
+            ->whereNull('end_time')
+            ->first();
+
+        if ($existing) {
+            \Flux::toast('Timer untuk tugas ini sudah berjalan.', variant: 'warning');
+            return;
+        }
+
+        $stage = $task->workspaceColumn?->title ?: 'Umum';
+
+        TaskTimeLog::create([
+            'task_id' => $taskId,
+            'user_id' => auth()->id(),
+            'start_time' => now(),
+            'end_time' => null,
+            'duration_minutes' => null,
+            'description' => $stage,
+        ]);
+
+        $this->recordActivity($taskId, "Memulai timer pengerjaan ({$stage})");
+        $this->loadTask($taskId);
+        $this->broadcastTaskUpdated();
+    }
+
+    public function stopTimer(): void
+    {
+        if (!$this->canLogTimeOnSelectedTask()) return;
+        $taskId = $this->selectedProject['id'];
+        $task = Task::with('workspaceColumn')->where('workspace_id', $this->getWorkspaceId())->find($taskId);
+
+        $activeLog = TaskTimeLog::where('task_id', $taskId)
+            ->where('user_id', auth()->id())
+            ->whereNull('end_time')
+            ->latest('start_time')
+            ->first();
+
+        if (!$activeLog) return;
+
+        $endedAt = now();
+        $minutes = max(1, (int) ceil($activeLog->start_time->diffInSeconds($endedAt) / 60));
+        $stage = $activeLog->description && $activeLog->description !== 'Timer aktif'
+            ? $activeLog->description
+            : ($task?->workspaceColumn?->title ?: 'Umum');
+
+        $activeLog->update([
+            'end_time' => $endedAt,
+            'duration_minutes' => $minutes,
+            'description' => $stage,
+        ]);
+
+        $this->recordActivity($taskId, "Menghentikan timer ({$stage}: {$minutes} menit tercatat)");
+        $this->loadTask($taskId);
+        $this->broadcastTaskUpdated();
+        \Flux::toast("Waktu tercatat pada '{$stage}': {$minutes} menit.", variant: 'success');
+    }
+
+    public function addManualTimeLog(): void
+    {
+        if (!$this->canLogTimeOnSelectedTask()) return;
+        $taskId = $this->selectedProject['id'];
+        $task = Task::with('workspaceColumn')->where('workspace_id', $this->getWorkspaceId())->find($taskId);
+        if (!$task) return;
+
+        if (empty(trim($this->manualTimeStart)) || empty(trim($this->manualTimeEnd))) {
+            \Flux::toast('Isi jam mulai dan jam selesai terlebih dahulu.', variant: 'warning');
+            return;
+        }
+
+        $date = trim($this->manualTimeDate) ?: now()->format('Y-m-d');
+        try {
+            $startAt = Carbon::createFromFormat('Y-m-d H:i', "{$date} {$this->manualTimeStart}");
+            $endAt = Carbon::createFromFormat('Y-m-d H:i', "{$date} {$this->manualTimeEnd}");
+        } catch (\Throwable) {
+            \Flux::toast('Format tanggal atau jam tidak valid.', variant: 'warning');
+            return;
+        }
+
+        if ($endAt->lte($startAt)) {
+            \Flux::toast('Jam selesai harus lebih besar dari jam mulai.', variant: 'warning');
+            return;
+        }
+
+        $totalMinutes = (int) $startAt->diffInMinutes($endAt);
+        if ($totalMinutes < 1 || $totalMinutes > 1440) {
+            \Flux::toast('Durasi waktu harus antara 1 menit hingga 24 jam.', variant: 'warning');
+            return;
+        }
+
+        $stage = $task->workspaceColumn?->title ?: 'Umum';
+
+        TaskTimeLog::create([
+            'task_id' => $taskId,
+            'user_id' => auth()->id(),
+            'start_time' => $startAt,
+            'end_time' => $endAt,
+            'duration_minutes' => $totalMinutes,
+            'description' => $stage,
+        ]);
+
+        $rangeLabel = $startAt->format('H:i') . '–' . $endAt->format('H:i');
+        $this->recordActivity($taskId, "Mencatat time log manual ({$stage}: {$rangeLabel}, {$totalMinutes} menit)");
+        $this->manualTimeStart = '';
+        $this->manualTimeEnd = '';
+        $this->loadTask($taskId);
+        $this->broadcastTaskUpdated();
+        \Flux::toast("Time log '{$stage}' ({$rangeLabel} · {$totalMinutes} menit) ditambahkan.", variant: 'success');
+    }
+
+    public function deleteTimeLog($logId): void
+    {
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
+        $taskId = $this->selectedProject['id'];
+
+        $log = TaskTimeLog::where('task_id', $taskId)->find($logId);
+        if (!$log) return;
+
+        $minutes = $log->duration_minutes ?? 0;
+        $log->delete();
+        $this->recordActivity($taskId, "Menghapus catatan time log ({$minutes} menit)");
+        $this->loadTask($taskId);
+        $this->broadcastTaskUpdated();
+    }
+
+    // --- Task Dependencies / Links ---
+
+    private function wouldCreateBlocksCycle(int $blockerId, int $blockedId): bool
+    {
+        if ($blockerId === $blockedId) return true;
+
+        $edges = TaskLink::where('relation_type', 'blocks')
+            ->whereHas('fromProject', fn ($q) => $q->where('workspace_id', $this->getWorkspaceId()))
+            ->get(['from_project_id', 'to_project_id'])
+            ->groupBy('from_project_id');
+
+        // Check if $blockedId already reaches $blockerId
+        $visited = [];
+        $queue = [$blockedId];
+        while (!empty($queue)) {
+            $curr = array_shift($queue);
+            if ($curr === $blockerId) return true;
+            if (isset($visited[$curr])) continue;
+            $visited[$curr] = true;
+            foreach ($edges[$curr] ?? [] as $edge) {
+                $queue[] = (int) $edge->to_project_id;
+            }
+        }
+
+        return false;
+    }
+
+    #[Computed]
+    public function linkSearchResults(): array
+    {
+        $workspaceId = $this->getWorkspaceId();
+        $currentId = (int) ($this->selectedProject['id'] ?? 0);
+        if (!$workspaceId || !$currentId) {
+            return [];
+        }
+
+        $alreadyLinkedIds = collect($this->selectedProject['linked_to'] ?? [])
+            ->pluck('to_project_id')
+            ->merge(collect($this->selectedProject['linked_from'] ?? [])->pluck('from_project_id'))
+            ->push($currentId)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $query = Task::query()
+            ->with('workspaceColumn:id,title,type,is_hidden')
+            ->where('workspace_id', $workspaceId)
+            ->whereNotIn('id', $alreadyLinkedIds)
+            ->whereHas('workspaceColumn', function ($q) {
+                $q->where('type', '!=', 'arsip');
+                if (!$this->isWorkspaceAdminOrLeader()) {
+                    $q->where('is_hidden', false);
+                }
+            });
+
+        $term = trim($this->linkSearchQuery);
+        if ($term !== '') {
+            $escaped = addcslashes($term, '%_');
+            $numericId = ltrim($term, '#');
+            $query->where(function ($q) use ($escaped, $numericId) {
+                $q->where('title', 'like', "%{$escaped}%")
+                    ->orWhere('platform', 'like', "%{$escaped}%");
+                if (ctype_digit($numericId)) {
+                    $q->orWhere('id', (int) $numericId);
+                }
+            });
+        }
+
+        return $query->orderByDesc('updated_at')
+            ->take(15)
+            ->get(['id', 'title', 'platform', 'workspace_column_id', 'completed_at'])
+            ->map(fn ($t) => [
+                'id' => $t->id,
+                'title' => $t->title,
+                'platform' => $t->platform,
+                'column_title' => $t->workspaceColumn?->title ?? '-',
+                'is_done' => $t->completed_at !== null || ($t->workspaceColumn?->type === 'done'),
+            ])
+            ->all();
+    }
+
+    public function addTaskLink($targetTaskId = null): void
+    {
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
+        $currentId = (int) $this->selectedProject['id'];
+        $targetId = (int) ($targetTaskId ?? $this->newLinkTargetTaskId);
+        $workspaceId = $this->getWorkspaceId();
+
+        if (!$targetId || $targetId === $currentId) {
+            \Flux::toast('Pilih task tujuan yang valid.', variant: 'warning');
+            return;
+        }
+
+        $targetTask = Task::where('workspace_id', $workspaceId)->find($targetId);
+        if (!$targetTask) return;
+
+        $relation = $this->newLinkRelation;
+        if (!in_array($relation, ['blocks', 'blocked_by', 'relates_to'], true)) return;
+
+        $fromId = $relation === 'blocked_by' ? $targetId : $currentId;
+        $toId = $relation === 'blocked_by' ? $currentId : $targetId;
+        $storedType = $relation === 'relates_to' ? 'relates_to' : 'blocks';
+
+        if ($storedType === 'blocks' && $this->wouldCreateBlocksCycle($fromId, $toId)) {
+            \Flux::toast('Relasi tidak dapat dibuat karena menyebabkan dependency melingkar (circular).', variant: 'danger');
+            return;
+        }
+
+        $exists = TaskLink::where(function ($q) use ($fromId, $toId, $storedType) {
+            $q->where('from_project_id', $fromId)
+                ->where('to_project_id', $toId)
+                ->where('relation_type', $storedType);
+        })->when($storedType === 'relates_to', function ($q) use ($fromId, $toId) {
+            $q->orWhere(function ($sub) use ($fromId, $toId) {
+                $sub->where('from_project_id', $toId)
+                    ->where('to_project_id', $fromId)
+                    ->where('relation_type', 'relates_to');
+            });
+        })->exists();
+
+        if ($exists) {
+            \Flux::toast('Relasi antar task ini sudah ada.', variant: 'warning');
+            return;
+        }
+
+        TaskLink::create([
+            'from_project_id' => $fromId,
+            'to_project_id' => $toId,
+            'relation_type' => $storedType,
+        ]);
+
+        $this->recordActivity($currentId, "Menambahkan relasi ({$relation}) dengan '{$targetTask->title}'");
+        $this->newLinkTargetTaskId = '';
+        $this->linkSearchQuery = '';
+        $this->loadTask($currentId);
+        $this->broadcastTaskUpdated();
+    }
+
+    public function removeTaskLink($linkId): void
+    {
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
+        $currentId = (int) $this->selectedProject['id'];
+
+        $link = TaskLink::where(function ($q) use ($currentId) {
+            $q->where('from_project_id', $currentId)->orWhere('to_project_id', $currentId);
+        })->find($linkId);
+
+        if (!$link) return;
+
+        $link->delete();
+        $this->recordActivity($currentId, 'Menghapus relasi antar task');
+        $this->loadTask($currentId);
+        $this->broadcastTaskUpdated();
+    }
+
+    public function linkKeyResult($keyResultId) {
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
         $task = Task::where('workspace_id', $this->getWorkspaceId())->find($this->selectedProject['id']);
         if (!$task) return;
         $validKr = KeyResult::whereHas('objective', fn($q) => $q->where('workspace_id', $task->workspace_id))->whereKey($keyResultId)->exists();
@@ -1576,7 +2093,7 @@ new class extends Component {
     }
 
     public function unlinkKeyResult($keyResultId) {
-        if (!$this->canEditSelectedTask()) return;
+        if (!$this->isWorkspaceAdminOrLeader() || !$this->selectedProject) return;
         $task = Task::where('workspace_id', $this->getWorkspaceId())->find($this->selectedProject['id']);
         if (!$task) return;
         $task->keyResults()->detach($keyResultId);
@@ -1601,8 +2118,8 @@ new class extends Component {
     }
 }; ?>
 
-<div x-data="{ showEditor: false }" @close-rich-editor.window="showEditor = false; $wire.set('showProjectModal', true)">
-    <flux:modal wire:model="showProjectModal" name="task-detail" :closable="false" class="w-full max-w-5xl !p-0 !overflow-hidden max-sm:!m-0 max-sm:!w-[100vw] max-sm:!max-w-[100vw] max-sm:!h-[100dvh] max-sm:!max-h-[100dvh] max-sm:!rounded-none kanban-modal">
+<div x-data="{ showEditor: false }" @task-loaded.window="showEditor = false" @close-rich-editor.window="showEditor = false">
+    <flux:modal wire:model="showProjectModal" name="task-detail" :closable="false" :dismissible="false" :escapable="false" class="w-full max-w-5xl !p-0 !overflow-hidden max-sm:!m-0 max-sm:!w-[100vw] max-sm:!max-w-[100vw] max-sm:!h-[100dvh] max-sm:!max-h-[100dvh] max-sm:!rounded-none kanban-modal">
         
         <div x-data="{ isLoading: false }" @task-loading.window="isLoading = true" @task-loaded.window="isLoading = false" class="w-full">
         {{-- SKELETON UI --}}
@@ -1694,9 +2211,21 @@ new class extends Component {
                     }
 
                     $canEditTask = $this->canEditSelectedTask();
+
+                    $timeLogsList = collect($selectedProject['time_logs'] ?? []);
+                    $completedTimeMinutes = (int) $timeLogsList->whereNotNull('end_time')->sum('duration_minutes');
+                    $myActiveTimer = $timeLogsList->first(fn ($l) => (int) ($l['user_id'] ?? 0) === (int) auth()->id() && empty($l['end_time']));
+                    $loggedHours = intdiv($completedTimeMinutes, 60);
+                    $loggedRemainder = $completedTimeMinutes % 60;
+                    $canLogTimeHere = auth()->check() && ($this->getWorkspaceRole() !== 'pengawas');
+
+                    $subtaskTotalCount = count($selectedProject['subtasks'] ?? []);
+                    $attachmentsTotalCount = count($selectedProject['attachments'] ?? []);
+                    $urlsTotalCount = count($selectedProject['urls'] ?? []);
+                    $commentsTotalCount = count($selectedProject['comments'] ?? []);
                 @endphp
 
-                {{-- 1. Sticky Compact Modal Header (Title, Column Move & Quick Actions) --}}
+                {{-- 1. Sticky Compact Modal Header (Title, Quick Timer, Column Move & Actions) --}}
                 <div class="group relative px-6 py-3 border-b transition-all duration-200 shrink-0 bg-white dark:bg-zinc-900 z-10"
                      :class="isScrolled ? 'border-zinc-200 dark:border-zinc-700 shadow-[0_4px_12px_-6px_rgba(0,0,0,0.08)]' : 'border-zinc-100 dark:border-zinc-800/60'">
                     <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
@@ -1750,8 +2279,25 @@ new class extends Component {
                                 </div>
                             </div>
 
-                            {{-- Compact Column Pill + Header Actions --}}
+                            {{-- Quick Timer + Compact Column Pill + Header Actions --}}
                             <div class="flex items-center gap-1.5 shrink-0">
+                                @if($canLogTimeHere)
+                                    @if($myActiveTimer)
+                                        <button type="button" wire:click="stopTimer" title="Hentikan Timer Aktif" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-md bg-rose-500 hover:bg-rose-600 text-white shadow-sm transition-colors cursor-pointer">
+                                            <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>
+                                            <span>Stop ({{ \Carbon\Carbon::parse($myActiveTimer['start_time'])->format('H:i') }})</span>
+                                        </button>
+                                    @else
+                                        <button type="button" wire:click="startTimer" title="Mulai Timer di kolom saat ini" class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-700/50 transition-colors cursor-pointer">
+                                            <flux:icon.play class="w-3 h-3" />
+                                            <span class="hidden sm:inline">Timer</span>
+                                            @if($completedTimeMinutes > 0)
+                                                <span class="ml-0.5 text-[10px] opacity-80 tabular-nums">({{ $loggedHours }}j {{ $loggedRemainder }}m)</span>
+                                            @endif
+                                        </button>
+                                    @endif
+                                @endif
+
                                 @if($canEditTask)
                                     <flux:dropdown position="bottom end">
                                         <button type="button" title="In list" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md text-zinc-700 dark:text-zinc-200 border border-zinc-200/80 dark:border-zinc-700 transition-colors cursor-pointer">
@@ -1790,12 +2336,18 @@ new class extends Component {
 
                                 <flux:button variant="ghost" size="sm" icon="clock" x-on:click="$flux.modal('project-log').show()" title="View Logs" class="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" />
                                 <flux:button variant="ghost" size="sm" icon="share" @click="navigator.clipboard?.writeText(window.location.href); if (typeof Flux !== 'undefined' && Flux.toast) Flux.toast('Tautan workspace disalin!', { variant: 'success' });" title="Share" class="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" />
-                                @if($canEditTask)
+                                @if($canEditTask || $isAdminOrLeader)
                                 <flux:dropdown position="bottom end">
                                     <flux:button variant="ghost" size="sm" icon="ellipsis-horizontal" title="More Actions" class="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" />
                                     <flux:menu class="w-44">
+                                        @if($canEditTask)
                                         <flux:menu.item wire:click="copyTask" icon="document-duplicate">Copy</flux:menu.item>
                                         <flux:menu.item wire:click="archiveTask" wire:confirm="Arsipkan tugas ini?" icon="archive-box">Archive</flux:menu.item>
+                                        @endif
+                                        @if($isAdminOrLeader)
+                                        <flux:menu.separator />
+                                        <flux:menu.item wire:click="softDeleteTask" wire:confirm="Pindahkan tugas ini ke Trash?" icon="trash" class="text-red-600 dark:text-red-400">Hapus (Trash)</flux:menu.item>
+                                        @endif
                                     </flux:menu>
                                 </flux:dropdown>
                                 @endif
@@ -1806,15 +2358,75 @@ new class extends Component {
                         </div>
                 </div>
 
+                @php
+                    $currentColObj = collect($columns)->firstWhere('id', $selectedProject['workspace_column_id'] ?? null);
+                    $isInReviewColumn = ($currentColObj['type'] ?? 'normal') === 'review';
+                    $incompleteBlockers = collect($selectedProject['linked_from'] ?? [])
+                        ->filter(function ($lnk) {
+                            if (($lnk['relation_type'] ?? '') !== 'blocks') return false;
+                            $blocker = $lnk['from_project'] ?? null;
+                            if (!$blocker) return false;
+                            return empty($blocker['completed_at']) && (($blocker['workspace_column']['type'] ?? 'normal') !== 'done');
+                        })
+                        ->values();
+                @endphp
+
                 @if($isTaskLocked && !$isAdminOrLeader)
                 <div class="bg-amber-50 dark:bg-amber-900/20 border-l-4 border-amber-500 rounded-r-lg p-3 mx-6 mt-3 flex items-center gap-3 text-amber-700 dark:text-amber-400 text-sm font-medium shadow-sm shrink-0">
                     <flux:icon.lock-closed class="w-5 h-5 shrink-0 text-amber-500" />
                     <div>Task ini sedang dalam tahap evaluasi atau selesai. Hak edit untuk sementara dikunci.</div>
                 </div>
+                @elseif(!$isAdminOrLeader && !$canEditTask)
+                <div class="bg-zinc-50 dark:bg-zinc-800/60 border-l-4 border-zinc-400 dark:border-zinc-600 rounded-r-lg p-3 mx-6 mt-3 flex items-center gap-3 text-zinc-600 dark:text-zinc-300 text-xs sm:text-sm font-medium shrink-0">
+                    <flux:icon.eye class="w-4 h-4 shrink-0 text-zinc-400" />
+                    <div>Mode Lihat Saja — Anda tidak ditugaskan pada tugas ini, sehingga hanya dapat melihat detail dan berdiskusi.</div>
+                </div>
+                @endif
+
+                @if($incompleteBlockers->isNotEmpty())
+                <div class="bg-rose-50 dark:bg-rose-950/30 border-l-4 border-rose-500 rounded-r-lg p-3 mx-6 mt-3 flex items-start gap-3 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-medium shadow-sm shrink-0">
+                    <flux:icon.exclamation-triangle class="w-5 h-5 shrink-0 text-rose-500 mt-0.5" />
+                    <div>
+                        <span class="font-bold">Menunggu Dependency:</span>
+                        Tugas ini diblokir oleh
+                        @foreach($incompleteBlockers as $bLink)
+                            <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/40 font-semibold mx-0.5">{{ $bLink['from_project']['title'] ?? 'Task' }}</span>{{ !$loop->last ? ',' : '' }}
+                        @endforeach
+                        yang belum berstatus Done.
+                    </div>
+                </div>
+                @endif
+
+                @if($isInReviewColumn && $isAdminOrLeader)
+                <div x-data="{ showRevForm: false }" class="bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 rounded-xl p-3 mx-6 mt-3 shrink-0 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 text-xs sm:text-sm font-semibold text-indigo-800 dark:text-indigo-200">
+                            <flux:icon.shield-check class="w-4 h-4 text-indigo-500" />
+                            <span>Tugas berada di kolom Review — butuh persetujuan Leader/Admin.</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <flux:button size="xs" variant="ghost" class="text-amber-700 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-900/30" @click="showRevForm = !showRevForm">
+                                Minta Revisi
+                            </flux:button>
+                            <flux:button size="xs" variant="primary" icon="check" wire:click="approveReviewTask">
+                                Approve → Done
+                            </flux:button>
+                        </div>
+                    </div>
+                    <div x-show="showRevForm" x-cloak class="flex items-center gap-2 pt-1">
+                        <input type="text" wire:model="revisionNote" placeholder="Catatan revisi untuk tim..." class="flex-1 h-8 text-xs rounded-lg border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-zinc-900 px-3 outline-none focus:ring-2 focus:ring-indigo-500/20 dark:text-white" @keydown.enter="$wire.requestRevisionTask()" />
+                        <flux:button size="xs" variant="danger" wire:click="requestRevisionTask">Kirim Revisi</flux:button>
+                    </div>
+                </div>
                 @endif
 
                 {{-- Main Scrollable Content --}}
-                <div @scroll="isScrolled = $el.scrollTop > 8" class="flex-1 min-h-0 space-y-10 overflow-y-auto px-6 pb-6 custom-scrollbar">
+                <div x-data="{ activeTab: 'work' }"
+                     @task-loaded.window="activeTab = 'work'"
+                     x-on:switch-task-tab.window="activeTab = $event.detail"
+                     @focus-comment-textarea.window="activeTab = 'comments'"
+                     @scroll="isScrolled = $el.scrollTop > 8"
+                     class="flex-1 min-h-0 space-y-8 overflow-y-auto px-6 pb-6 custom-scrollbar">
 
                     {{-- 2. Metadata (Members, Labels, Due Date) --}}
                     <div class="ml-14 pt-4 flex flex-wrap gap-10">
@@ -1823,13 +2435,13 @@ new class extends Component {
                             <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Assignees</h3>
                             <div class="flex items-center gap-1.5 flex-wrap">
                                 @forelse($selectedProject['assignees'] ?? [] as $assignee)
-                                    <div class="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-100 to-purple-100 dark:from-indigo-500/20 dark:to-purple-500/20 border-2 border-white dark:border-zinc-900 shadow-sm flex items-center justify-center text-sm font-bold text-indigo-700 dark:text-indigo-300 hover:-translate-y-1 hover:shadow-md transition-all duration-300 cursor-pointer" title="{{ $assignee['name'] }}">
+                                    <div class="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-100 to-purple-100 dark:from-indigo-500/20 dark:to-purple-500/20 border-2 border-white dark:border-zinc-900 shadow-sm flex items-center justify-center text-sm font-bold text-indigo-700 dark:text-indigo-300 hover:-translate-y-1 hover:shadow-md transition-all duration-300" title="{{ $assignee['name'] }}">
                                         {{ substr($assignee['name'], 0, 1) }}
                                     </div>
                                 @empty
                                     <span class="text-sm text-zinc-400 italic">Unassigned</span>
                                 @endforelse
-                                @if($canEditTask)
+                                @if($isAdminOrLeader)
                                 <flux:dropdown>
                                     <button class="w-9 h-9 rounded-full bg-zinc-100/80 hover:bg-zinc-200 dark:bg-zinc-800/80 dark:hover:bg-zinc-700 border-2 border-dashed border-zinc-300 dark:border-zinc-600 flex items-center justify-center text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 hover:scale-105 hover:shadow-sm transition-all duration-300">
                                         <flux:icon.plus class="w-4 h-4" />
@@ -1854,7 +2466,10 @@ new class extends Component {
                             <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Labels</h3>
                             <div class="flex items-center gap-2 flex-wrap">
                                 @forelse($selectedProject['labels'] ?? [] as $label)
-                                    <span class="px-3 py-1.5 text-xs font-bold rounded-lg text-white shadow-sm hover:-translate-y-0.5 hover:shadow transition-all duration-300 cursor-pointer" style="background-color: {{ $label['color'] ?? '#6366f1' }}">
+                                    @php
+                                        $labelHex = \App\Models\TaskLabel::resolveHexColor($label['color'] ?? null);
+                                    @endphp
+                                    <span class="px-3 py-1.5 text-xs font-bold rounded-lg text-white shadow-sm hover:-translate-y-0.5 hover:shadow transition-all duration-300" style="background-color: {{ $labelHex }}">
                                         {{ $label['name'] }}
                                     </span>
                                 @empty
@@ -1862,7 +2477,7 @@ new class extends Component {
                                         None
                                     </span>
                                 @endforelse
-                                @if($canEditTask)
+                                @if($isAdminOrLeader)
                                 <flux:dropdown>
                                     <button class="h-8 px-2.5 rounded-lg bg-zinc-100/80 hover:bg-zinc-200 dark:bg-zinc-800/80 dark:hover:bg-zinc-700 border-2 border-dashed border-zinc-300 dark:border-zinc-600 flex items-center justify-center text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 hover:scale-105 hover:shadow-sm transition-all duration-300">
                                         <flux:icon.plus class="w-4 h-4" />
@@ -1870,10 +2485,13 @@ new class extends Component {
                                     <flux:menu class="max-h-80 overflow-y-auto w-64">
                                         <flux:menu.heading>Assign Labels</flux:menu.heading>
                                         @foreach($availableLabels as $label)
+                                            @php
+                                                $optLabelHex = \App\Models\TaskLabel::resolveHexColor($label['color'] ?? null);
+                                            @endphp
                                             <flux:menu.checkbox wire:click="toggleLabel({{ $label['id'] }})" :checked="collect($selectedProject['labels'] ?? [])->pluck('id')->contains($label['id'])">
                                                 <div class="flex items-center justify-between w-full group/label">
                                                     <div class="flex items-center gap-2">
-                                                        <div class="w-3 h-3 rounded-full shadow-sm" style="background-color: {{ $label['color'] }}"></div>
+                                                        <div class="w-3 h-3 rounded-full shadow-sm" style="background-color: {{ $optLabelHex }}"></div>
                                                         <span>{{ $label['name'] }}</span>
                                                     </div>
                                                     <button wire:click.stop="deleteLabel({{ $label['id'] }})" wire:confirm="Hapus label ini secara permanen?" class="opacity-0 group-hover/label:opacity-100 text-red-400 hover:text-red-600 transition-all px-1" title="Hapus Label">
@@ -1895,8 +2513,49 @@ new class extends Component {
                             </div>
                         </div>
 
+                        {{-- Platform --}}
+                        <div class="space-y-2.5" x-data="{ openPlatformMenu: false, customPlatform: {{ Js::from($selectedProject['platform'] ?? 'General') }} }">
+                            <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Platform</h3>
+                            <div class="relative">
+                                @if($isAdminOrLeader)
+                                <button type="button"
+                                        @click="openPlatformMenu = !openPlatformMenu; customPlatform = {{ Js::from($selectedProject['platform'] ?? 'General') }}"
+                                        class="flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 rounded-lg hover:bg-zinc-200/80 dark:hover:bg-zinc-700 hover:shadow-sm transition-all duration-300 shadow-sm cursor-pointer group">
+                                    <flux:icon.device-phone-mobile class="w-4 h-4 text-zinc-400" />
+                                    <span class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{{ $selectedProject['platform'] ?: 'General' }}</span>
+                                    <flux:icon.chevron-down class="w-3 h-3 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-colors ml-1" />
+                                </button>
+                                <div x-show="openPlatformMenu" @click.away="openPlatformMenu = false" x-cloak class="absolute left-0 top-full mt-2 z-50 w-60 p-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl space-y-1.5">
+                                    <div class="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">Pilih Platform</div>
+                                    <div class="max-h-48 overflow-y-auto space-y-0.5 custom-scrollbar">
+                                        @foreach(['General', 'Instagram Reels', 'TikTok', 'YouTube', 'Facebook Ads', 'Email Marketing', 'Multi-Platform', 'Website'] as $platOpt)
+                                            <button type="button"
+                                                    wire:click="updateProjectField('platform', '{{ $platOpt }}')"
+                                                    @click="openPlatformMenu = false"
+                                                    class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors {{ ($selectedProject['platform'] ?? 'General') === $platOpt ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300' : 'text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800' }}">
+                                                <span>{{ $platOpt }}</span>
+                                                @if(($selectedProject['platform'] ?? 'General') === $platOpt)
+                                                    <flux:icon.check class="w-3.5 h-3.5 text-indigo-500" />
+                                                @endif
+                                            </button>
+                                        @endforeach
+                                    </div>
+                                    <div class="pt-1.5 border-t border-zinc-100 dark:border-zinc-800 flex items-center gap-1.5">
+                                        <input type="text" x-model="customPlatform" placeholder="Platform kustom..." class="flex-1 h-7 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-2 text-zinc-800 dark:text-zinc-200 outline-none focus:border-indigo-400" @keydown.enter="$wire.updateProjectField('platform', customPlatform).then(() => openPlatformMenu = false)" />
+                                        <flux:button size="xs" variant="primary" @click="$wire.updateProjectField('platform', customPlatform).then(() => openPlatformMenu = false)">Set</flux:button>
+                                    </div>
+                                </div>
+                                @else
+                                <div class="inline-flex items-center gap-1.5 bg-zinc-50 dark:bg-zinc-800/50 px-2.5 py-1 rounded-md text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+                                    <flux:icon.device-phone-mobile class="w-4 h-4 text-zinc-400" />
+                                    <span>{{ $selectedProject['platform'] ?: 'General' }}</span>
+                                </div>
+                                @endif
+                            </div>
+                        </div>
+
                         {{-- Priority --}}
-                        <div class="space-y-3">
+                        <div class="space-y-2.5">
                             <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Priority</h3>
                             <div class="flex items-center gap-1.5 flex-wrap">
                                 @php
@@ -1910,16 +2569,13 @@ new class extends Component {
                                     };
                                 @endphp
                                 
+                                @if($isAdminOrLeader)
                                 <flux:dropdown>
-                                    <button class="flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 rounded-lg hover:bg-zinc-200/80 dark:hover:bg-zinc-700 hover:shadow-sm transition-all duration-300 @if($canEditTask) cursor-pointer group @endif shadow-sm" @if(!$canEditTask) disabled @endif>
+                                    <button class="flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 rounded-lg hover:bg-zinc-200/80 dark:hover:bg-zinc-700 hover:shadow-sm transition-all duration-300 cursor-pointer group shadow-sm">
                                         <div class="w-3 h-3 rounded-full shadow-inner border border-white/20" style="background-color: {{ $pConfig['color'] }}"></div>
                                         <span class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{{ $pConfig['label'] }}</span>
-                                        @if($canEditTask)
                                         <flux:icon.chevron-down class="w-3 h-3 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-colors ml-1" />
-                                        @endif
                                     </button>
-                                    
-                                    @if($canEditTask)
                                     <flux:menu>
                                         <flux:menu.heading>Ubah Prioritas</flux:menu.heading>
                                         <flux:menu.item wire:click="updateProjectField('priority', 'critical')">
@@ -1935,15 +2591,44 @@ new class extends Component {
                                             <div class="flex items-center gap-2"><div class="w-2.5 h-2.5 rounded-full bg-slate-400"></div> Low</div>
                                         </flux:menu.item>
                                     </flux:menu>
-                                    @endif
                                 </flux:dropdown>
+                                @else
+                                <div class="inline-flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800/50 px-2.5 py-1 rounded-md">
+                                    <div class="w-2.5 h-2.5 rounded-full" style="background-color: {{ $pConfig['color'] }}"></div>
+                                    <span class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{{ $pConfig['label'] }}</span>
+                                </div>
+                                @endif
                             </div>
                         </div>
 
+                        {{-- Start Date --}}
+                        @if($isAdminOrLeader || !empty($selectedProject['start_date']))
+                        <div class="space-y-2.5">
+                            <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Start Date</h3>
+                            @if($isAdminOrLeader)
+                            <div class="relative overflow-hidden flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 rounded-lg transition-all duration-300 shadow-sm hover:bg-zinc-200/80 dark:hover:bg-zinc-700 hover:shadow-sm cursor-pointer group">
+                                <flux:icon.calendar class="w-4 h-4 text-zinc-400" />
+                                <span class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+                                    {{ $selectedProject['start_date'] ? \Carbon\Carbon::parse($selectedProject['start_date'])->format('M d, Y') : 'Set start' }}
+                                </span>
+                                <flux:icon.chevron-down class="w-3 h-3 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-colors ml-1" />
+                                <input type="date" onclick="this.showPicker()" value="{{ $selectedProject['start_date'] ? \Carbon\Carbon::parse($selectedProject['start_date'])->format('Y-m-d') : '' }}" @change="$wire.updateProjectField('start_date', $event.target.value)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                            </div>
+                            @else
+                            <div class="inline-flex items-center gap-1.5 bg-zinc-50 dark:bg-zinc-800/50 px-2.5 py-1 rounded-md text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+                                <flux:icon.calendar class="w-4 h-4 text-zinc-400" />
+                                <span>{{ \Carbon\Carbon::parse($selectedProject['start_date'])->format('M d, Y') }}</span>
+                            </div>
+                            @endif
+                        </div>
+                        @endif
+
                         {{-- Due Date --}}
-                        <div class="space-y-3">
+                        @if($isAdminOrLeader || !empty($selectedProject['due_date']))
+                        <div class="space-y-2.5">
                             <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Due Date</h3>
-                            <div class="relative overflow-hidden flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 rounded-lg hover:bg-zinc-200/80 dark:hover:bg-zinc-700 hover:shadow-sm transition-all duration-300 @if($canEditTask) cursor-pointer group @endif shadow-sm">
+                            @if($isAdminOrLeader)
+                            <div class="relative overflow-hidden flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 rounded-lg transition-all duration-300 shadow-sm hover:bg-zinc-200/80 dark:hover:bg-zinc-700 hover:shadow-sm cursor-pointer group">
                                 <flux:icon.calendar-days class="w-4 h-4 text-zinc-400" />
                                 <span class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">
                                     {{ $selectedProject['due_date'] ? \Carbon\Carbon::parse($selectedProject['due_date'])->format('M d, Y') : 'Set date' }}
@@ -1957,12 +2642,79 @@ new class extends Component {
                                         <span class="text-[10px] font-bold text-emerald-700 bg-emerald-100 dark:bg-emerald-500/20 dark:text-emerald-400 px-2 py-0.5 rounded-md uppercase tracking-wider">Due</span>
                                     @endif
                                 @endif
-                                @if($canEditTask)
                                 <flux:icon.chevron-down class="w-3 h-3 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-colors ml-1" />
                                 <input type="date" onclick="this.showPicker()" value="{{ $selectedProject['due_date'] ? \Carbon\Carbon::parse($selectedProject['due_date'])->format('Y-m-d') : '' }}" @change="$wire.updateProjectField('due_date', $event.target.value)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                            </div>
+                            @else
+                            <div class="inline-flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800/50 px-2.5 py-1 rounded-md text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+                                <flux:icon.calendar-days class="w-4 h-4 text-zinc-400" />
+                                <span>{{ \Carbon\Carbon::parse($selectedProject['due_date'])->format('M d, Y') }}</span>
+                                @if(!empty($selectedProject['completed_at']))
+                                    <span class="text-[10px] font-bold text-emerald-700 bg-emerald-100 dark:bg-emerald-500/20 dark:text-emerald-400 px-2 py-0.5 rounded-md uppercase tracking-wider">Done</span>
+                                @elseif(\Carbon\Carbon::parse($selectedProject['due_date'])->endOfDay()->isPast())
+                                    <span class="text-[10px] font-bold text-red-700 bg-red-100 dark:bg-red-500/20 dark:text-red-400 px-2 py-0.5 rounded-md uppercase tracking-wider">Overdue</span>
+                                @else
+                                    <span class="text-[10px] font-bold text-emerald-700 bg-emerald-100 dark:bg-emerald-500/20 dark:text-emerald-400 px-2 py-0.5 rounded-md uppercase tracking-wider">Due</span>
                                 @endif
                             </div>
+                            @endif
                         </div>
+                        @endif
+
+                        {{-- Budget --}}
+                        @if($isAdminOrLeader || !empty($selectedProject['budget']))
+                        <div class="space-y-2.5" x-data="{ editingBudget: false, localBudget: {{ Js::from($selectedProject['budget'] ?? '') }} }">
+                            <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Budget</h3>
+                            @if($isAdminOrLeader)
+                            <div x-show="!editingBudget" @click="editingBudget = true; $nextTick(() => $refs.budgetInput.focus())" class="flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 rounded-lg hover:bg-zinc-200/80 dark:hover:bg-zinc-700 cursor-pointer shadow-sm">
+                                <flux:icon.banknotes class="w-4 h-4 text-zinc-400" />
+                                <span class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{{ $selectedProject['budget'] ?: 'Set budget' }}</span>
+                            </div>
+                            <div x-show="editingBudget" x-cloak @click.away="editingBudget = false">
+                                <input x-ref="budgetInput" type="text" x-model="localBudget" placeholder="cth. Rp 1.500.000" @keydown.enter="$wire.updateProjectField('budget', localBudget).then(() => editingBudget = false)" @keydown.escape="editingBudget = false" class="w-36 h-9 text-sm rounded-lg border-2 border-indigo-400 bg-white dark:bg-zinc-900 px-2.5 outline-none dark:text-white" />
+                            </div>
+                            @else
+                            <div class="inline-flex items-center gap-1.5 bg-zinc-50 dark:bg-zinc-800/50 px-2.5 py-1 rounded-md text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+                                <flux:icon.banknotes class="w-4 h-4 text-zinc-400" />
+                                <span>{{ $selectedProject['budget'] }}</span>
+                            </div>
+                            @endif
+                        </div>
+                        @endif
+
+                        {{-- Estimasi Waktu --}}
+                        @php
+                            $estMin = (int) ($selectedProject['estimated_minutes'] ?? 0);
+                            $estLabel = $estMin > 0 ? (intdiv($estMin, 60) > 0 ? intdiv($estMin, 60) . 'j ' . ($estMin % 60 > 0 ? ($estMin % 60) . 'm' : '') : $estMin . 'm') : 'Set estimasi';
+                        @endphp
+                        @if($isAdminOrLeader || $estMin > 0)
+                        <div class="space-y-2.5">
+                            <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Estimasi</h3>
+                            @if($isAdminOrLeader)
+                            <flux:dropdown>
+                                <button class="flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 rounded-lg hover:bg-zinc-200/80 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer">
+                                    <flux:icon.clock class="w-4 h-4 text-zinc-400" />
+                                    <span class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{{ trim($estLabel) }}</span>
+                                </button>
+                                <flux:menu>
+                                    <flux:menu.heading>Estimasi Durasi</flux:menu.heading>
+                                    @foreach([30 => '30 menit', 60 => '1 jam', 120 => '2 jam', 240 => '4 jam', 480 => '8 jam (1 hari)', 960 => '16 jam (2 hari)'] as $mins => $lbl)
+                                        <flux:menu.item wire:click="updateProjectField('estimated_minutes', {{ $mins }})">{{ $lbl }}</flux:menu.item>
+                                    @endforeach
+                                    @if($estMin > 0)
+                                        <flux:menu.separator />
+                                        <flux:menu.item wire:click="updateProjectField('estimated_minutes', null)" class="text-red-500">Hapus Estimasi</flux:menu.item>
+                                    @endif
+                                </flux:menu>
+                            </flux:dropdown>
+                            @else
+                            <div class="inline-flex items-center gap-1.5 bg-zinc-50 dark:bg-zinc-800/50 px-2.5 py-1 rounded-md text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+                                <flux:icon.clock class="w-4 h-4 text-zinc-400" />
+                                <span>{{ trim($estLabel) }}</span>
+                            </div>
+                            @endif
+                        </div>
+                        @endif
                     </div>
 
                     {{-- Key Results (OKR) --}}
@@ -1970,7 +2722,7 @@ new class extends Component {
                         $linkedKrs = $selectedProject['key_results'] ?? [];
                         $allKrs = KeyResult::whereHas('objective', fn($q) => $q->where('workspace_id', $workspace['id']))->with('objective')->get();
                     @endphp
-                    @if($allKrs->isNotEmpty() || count($linkedKrs) > 0)
+                    @if(count($linkedKrs) > 0 || ($isAdminOrLeader && $allKrs->isNotEmpty()))
                     <div class="ml-14">
                         <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest mb-3">🎯 Key Results (OKR)</h3>
                         <div class="flex flex-wrap gap-2">
@@ -1979,7 +2731,7 @@ new class extends Component {
                             <div class="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-700 rounded-lg text-xs font-medium text-indigo-700 dark:text-indigo-300 group">
                                 <flux:icon.flag class="w-3 h-3 shrink-0" />
                                 <span class="break-words font-medium" title="{{ $kr['title'] }}">{{ $kr['title'] }}</span>
-                                @if($canEditTask)
+                                @if($isAdminOrLeader)
                                 <button wire:click="unlinkKeyResult({{ $kr['id'] }})"
                                         class="opacity-0 group-hover:opacity-100 ml-1 text-indigo-400 hover:text-red-500 transition-all"
                                         title="Lepas hubungan">
@@ -1990,7 +2742,7 @@ new class extends Component {
                             @endforeach
 
                             {{-- Dropdown to add more --}}
-                            @if($canEditTask && $allKrs->isNotEmpty())
+                            @if($isAdminOrLeader && $allKrs->isNotEmpty())
                             <flux:dropdown>
                                 <button class="h-8 px-2.5 rounded-lg bg-zinc-100/80 hover:bg-indigo-50 dark:bg-zinc-800/80 dark:hover:bg-indigo-900/20 border-2 border-dashed border-zinc-300 dark:border-zinc-600 hover:border-indigo-400 dark:hover:border-indigo-600 flex items-center gap-1.5 text-xs text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all">
                                     <flux:icon.plus class="w-3.5 h-3.5" />
@@ -2023,6 +2775,103 @@ new class extends Component {
                     </div>
                     @endif
 
+                    {{-- Dependencies (Compact Relations Strip) --}}
+                    @php
+                        $outgoingLinks = collect($selectedProject['linked_to'] ?? []);
+                        $incomingLinks = collect($selectedProject['linked_from'] ?? []);
+                        $hasAnyLinks = $outgoingLinks->isNotEmpty() || $incomingLinks->isNotEmpty();
+                    @endphp
+                    @if($hasAnyLinks || $isAdminOrLeader)
+                    <div class="ml-14" x-data="{ addingLinkRel: false }">
+                        <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest mb-2.5">🔗 Dependencies</h3>
+                        <div class="flex flex-wrap items-center gap-2">
+                            @foreach($incomingLinks as $lnk)
+                                @php
+                                    $other = $lnk['from_project'] ?? null;
+                                    $isBlocks = ($lnk['relation_type'] ?? '') === 'blocks';
+                                    $isOtherDone = $other && (!empty($other['completed_at']) || (($other['workspace_column']['type'] ?? 'normal') === 'done'));
+                                @endphp
+                                @if($other)
+                                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs group {{ $isBlocks && !$isOtherDone ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300' : 'bg-zinc-50 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300' }}">
+                                    <span class="font-bold uppercase text-[10px]">{{ $isBlocks ? 'Diblokir:' : 'Terkait:' }}</span>
+                                    <span class="font-medium {{ $isOtherDone ? 'line-through opacity-60' : '' }}">{{ $other['title'] }}</span>
+                                    @if($isOtherDone)
+                                        <span class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">✓</span>
+                                    @endif
+                                    @if($isAdminOrLeader)
+                                        <button type="button" wire:click="removeTaskLink({{ $lnk['id'] }})" class="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 transition-opacity" title="Hapus relasi">
+                                            <flux:icon.x-mark class="w-3 h-3" />
+                                        </button>
+                                    @endif
+                                </div>
+                                @endif
+                            @endforeach
+
+                            @foreach($outgoingLinks as $lnk)
+                                @php
+                                    $other = $lnk['to_project'] ?? null;
+                                    $isBlocks = ($lnk['relation_type'] ?? '') === 'blocks';
+                                @endphp
+                                @if($other)
+                                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs group bg-amber-50/70 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-300">
+                                    <span class="font-bold uppercase text-[10px]">{{ $isBlocks ? 'Memblokir:' : 'Terkait:' }}</span>
+                                    <span class="font-medium">{{ $other['title'] }}</span>
+                                    @if($isAdminOrLeader)
+                                        <button type="button" wire:click="removeTaskLink({{ $lnk['id'] }})" class="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 transition-opacity" title="Hapus relasi">
+                                            <flux:icon.x-mark class="w-3 h-3" />
+                                        </button>
+                                    @endif
+                                </div>
+                                @endif
+                            @endforeach
+
+                            @if($isAdminOrLeader)
+                                <div class="relative">
+                                    <button type="button" @click="addingLinkRel = !addingLinkRel; if(addingLinkRel) $nextTick(() => $refs.linkSearchInput?.focus())" class="h-7 px-2.5 rounded-lg bg-zinc-100/80 hover:bg-indigo-50 dark:bg-zinc-800/80 dark:hover:bg-indigo-900/20 border-2 border-dashed border-zinc-300 dark:border-zinc-600 hover:border-indigo-400 flex items-center gap-1 text-xs text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all cursor-pointer">
+                                        <flux:icon.plus class="w-3.5 h-3.5" />
+                                        <span>Tambah Relasi</span>
+                                    </button>
+                                    <div x-show="addingLinkRel" @click.away="addingLinkRel = false" x-cloak class="absolute left-0 top-full mt-2 z-50 w-80 sm:w-96 p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl space-y-2.5">
+                                        <select wire:model="newLinkRelation" class="w-full h-8 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-2.5 text-zinc-700 dark:text-zinc-200">
+                                            <option value="blocked_by">Diblokir oleh (menunggu task ini)</option>
+                                            <option value="blocks">Memblokir (menahan task ini)</option>
+                                            <option value="relates_to">Terkait dengan</option>
+                                        </select>
+                                        <div class="relative">
+                                            <flux:icon.magnifying-glass class="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                            <input x-ref="linkSearchInput" type="text" wire:model.live.debounce.250ms="linkSearchQuery" placeholder="Cari judul tugas, platform, atau #ID..." class="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 outline-none focus:border-indigo-400" />
+                                        </div>
+                                        <div class="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-100 dark:border-zinc-800 rounded-lg">
+                                            @forelse($this->linkSearchResults as $optTask)
+                                                <button type="button"
+                                                        wire:click="addTaskLink({{ $optTask['id'] }})"
+                                                        @click="addingLinkRel = false"
+                                                        class="w-full text-left px-2.5 py-2 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors flex items-center justify-between gap-2 cursor-pointer">
+                                                    <div class="min-w-0 flex-1">
+                                                        <div class="text-xs font-semibold text-zinc-800 dark:text-zinc-200 truncate {{ $optTask['is_done'] ? 'line-through opacity-60' : '' }}">
+                                                            <span class="text-[10px] font-mono text-zinc-400 mr-1">#{{ $optTask['id'] }}</span>{{ $optTask['title'] }}
+                                                        </div>
+                                                        @if(!empty($optTask['platform']) && $optTask['platform'] !== 'General')
+                                                            <div class="text-[10px] text-zinc-400 truncate">{{ $optTask['platform'] }}</div>
+                                                        @endif
+                                                    </div>
+                                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 {{ $optTask['is_done'] ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300' }}">
+                                                        {{ $optTask['column_title'] }}
+                                                    </span>
+                                                </button>
+                                            @empty
+                                                <div class="p-4 text-center text-xs text-zinc-400">
+                                                    {{ trim($linkSearchQuery) !== '' ? 'Tidak ada tugas yang cocok.' : 'Belum ada tugas lain tersedia.' }}
+                                                </div>
+                                            @endforelse
+                                        </div>
+                                    </div>
+                                </div>
+                            @endif
+                        </div>
+                    </div>
+                    @endif
+
                     {{-- 3. Description --}}
                     @php
                         $currentDesc = (string) ($selectedProject['description'] ?? '');
@@ -2049,8 +2898,7 @@ new class extends Component {
                              openRich(useCurrentPlain = false) {
                                  const content = useCurrentPlain ? this.plainText : @js($currentDesc);
                                  this.editingPlain = false;
-                                 $wire.set('showProjectModal', false);
-                                 $wire.set('tempDescription', content);
+                                 $wire.set('tempDescription', content, false);
                                  showEditor = true;
                              },
                              savePlain() {
@@ -2069,19 +2917,26 @@ new class extends Component {
                         </div>
                         <div class="flex-1 space-y-3 min-w-0">
                             <div class="flex justify-between items-center gap-2">
-                                <h3 class="text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">Description</h3>
-                                @if($canEditTask)
-                                <div class="flex items-center gap-1">
-                                    <button x-show="!isRichHtml && !editingPlain"
+                                <div class="flex items-center gap-2">
+                                    <h3 class="text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">{{ $isAdminOrLeader ? 'Description' : 'Brief Tugas' }}</h3>
+                                    @if(!$isAdminOrLeader)
+                                        <span class="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400">Read-only</span>
+                                    @endif
+                                </div>
+                                @if($isAdminOrLeader)
+                                <div class="flex items-center gap-1" @click.stop>
+                                    <button x-show="!editingPlain"
                                             type="button"
-                                            @click="openPlain()"
-                                            title="Edit Teks Biasa"
-                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">
+                                            :disabled="isRichHtml"
+                                            @click.stop.prevent="if (!isRichHtml) openPlain()"
+                                            :title="isRichHtml ? 'Quick text nonaktif karena deskripsi dibuat dengan Rich Editor' : 'Edit Teks Biasa'"
+                                            :class="isRichHtml ? 'opacity-45 cursor-not-allowed text-zinc-400 dark:text-zinc-500' : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer'"
+                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg transition-colors">
                                         <flux:icon.pencil-square class="w-3.5 h-3.5" />
                                         <span>Edit</span>
                                     </button>
                                     <button type="button"
-                                            @click="openRich(editingPlain)"
+                                            @click.stop.prevent="openRich(editingPlain)"
                                             title="Buka Rich Text Editor (TinyMCE)"
                                             class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 bg-indigo-50/70 hover:bg-indigo-100/80 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 border border-indigo-200/60 dark:border-indigo-500/20 transition-colors cursor-pointer">
                                         <flux:icon.sparkles class="w-3.5 h-3.5" />
@@ -2093,9 +2948,9 @@ new class extends Component {
 
                             {{-- Display Mode --}}
                             <div x-show="!editingPlain"
-                                 class="bg-zinc-50/50 dark:bg-zinc-900/50 @if($canEditTask) hover:bg-white dark:hover:bg-zinc-800/80 hover:border-indigo-300 dark:hover:border-indigo-500/50 hover:shadow-md cursor-pointer @endif p-5 rounded-xl border border-zinc-200/80 dark:border-zinc-700/80 transition-all duration-300 min-h-[100px] group shadow-sm"
-                                 @if($canEditTask) @click="isRichHtml ? openRich(false) : openPlain()" @endif>
-                                <div class="min-h-[80px]">
+                                 class="{{ $isAdminOrLeader ? 'bg-zinc-50/50 dark:bg-zinc-900/50 p-5 rounded-xl border border-zinc-200/80 dark:border-zinc-700/80 min-h-[100px] shadow-sm' . ($isPlainDesc ? ' hover:bg-white dark:hover:bg-zinc-800/80 hover:border-indigo-300 dark:hover:border-indigo-500/50 hover:shadow-md cursor-pointer' : '') : 'bg-zinc-50/70 dark:bg-zinc-800/30 px-4 py-3.5 rounded-xl border border-zinc-200/60 dark:border-zinc-800' }} transition-all duration-300 group"
+                                 @if($isAdminOrLeader) @click.stop="if (!isRichHtml) openPlain()" @endif>
+                                <div class="{{ $isAdminOrLeader ? 'min-h-[80px]' : '' }}">
                                     <div class="rich-text-content text-base text-zinc-700 dark:text-zinc-200 leading-relaxed group-hover:text-zinc-900 dark:group-hover:text-white transition-colors max-w-none">
                                         <style>
                                             .rich-text-content h1 { font-size: 1.5em; font-weight: 700; margin-top: 1em; margin-bottom: 0.5em; }
@@ -2118,14 +2973,14 @@ new class extends Component {
                                                 {!! \App\Support\HtmlSanitizer::clean($selectedProject['description']) !!}
                                             @endif
                                         @else
-                                            <span class="text-zinc-400 italic">Tambahkan deskripsi sederhana, atau klik Rich Editor untuk format lengkap...</span>
+                                            <span class="text-zinc-400 italic">{{ $isAdminOrLeader ? 'Tambahkan deskripsi sederhana, atau klik Rich Editor untuk format lengkap...' : 'Belum ada deskripsi.' }}</span>
                                         @endif
                                     </div>
                                 </div>
                             </div>
 
                             {{-- Inline Plain Text Editor Mode --}}
-                            @if($canEditTask)
+                            @if($isAdminOrLeader)
                             <div x-show="editingPlain" x-cloak class="space-y-2.5 bg-white dark:bg-zinc-900 p-3.5 rounded-xl border-2 border-indigo-400 dark:border-indigo-500 shadow-sm">
                                 <textarea x-ref="plainDescInput"
                                           x-model="plainText"
@@ -2157,9 +3012,67 @@ new class extends Component {
                         </div>
                     </div>
 
+                    {{-- Tab Bar (Checklist | Lampiran & Tautan | Time Tracking | Komentar) --}}
+                    <div class="sticky top-0 z-30 -mx-6 px-6 py-2 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-y border-zinc-200/80 dark:border-zinc-800 flex items-center gap-1.5 overflow-x-auto hide-scroll">
+                        <button type="button"
+                                @click="activeTab = 'work'"
+                                :class="activeTab === 'work' ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'"
+                                class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all shrink-0 cursor-pointer">
+                            <flux:icon.check-circle class="w-4 h-4" />
+                            <span>Checklist</span>
+                            @if($subtaskTotalCount > 0)
+                                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 tabular-nums">
+                                    {{ $subtaskTotalCount }}
+                                </span>
+                            @endif
+                        </button>
+
+                        <button type="button"
+                                @click="activeTab = 'attachments'"
+                                :class="activeTab === 'attachments' ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'"
+                                class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all shrink-0 cursor-pointer">
+                            <flux:icon.paper-clip class="w-4 h-4" />
+                            <span>Lampiran</span>
+                            @if(($attachmentsTotalCount + $urlsTotalCount) > 0)
+                                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 tabular-nums">
+                                    {{ $attachmentsTotalCount + $urlsTotalCount }}
+                                </span>
+                            @endif
+                        </button>
+
+                        <button type="button"
+                                @click="activeTab = 'time'"
+                                :class="activeTab === 'time' ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/60 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'"
+                                class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all shrink-0 cursor-pointer">
+                            <flux:icon.clock class="w-4 h-4" />
+                            <span>Time Tracking</span>
+                            @if($myActiveTimer)
+                                <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse" title="Timer berjalan"></span>
+                            @endif
+                            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 tabular-nums">
+                                {{ $completedTimeMinutes > 0 ? "{$loggedHours}j {$loggedRemainder}m" : '0m' }}
+                            </span>
+                        </button>
+
+                        <button type="button"
+                                @click="activeTab = 'comments'"
+                                :class="activeTab === 'comments' ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'"
+                                class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all shrink-0 cursor-pointer">
+                            <flux:icon.chat-bubble-left-right class="w-4 h-4" />
+                            <span>Komentar</span>
+                            @if($commentsTotalCount > 0)
+                                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 tabular-nums">
+                                    {{ $commentsTotalCount }}
+                                </span>
+                            @endif
+                        </button>
+                    </div>
+
+                    {{-- TAB 1: Checklist, Attachments & URLs --}}
+                    <div x-show="activeTab === 'work'" class="space-y-8">
                     {{-- 4. Checklist --}}
                     <div class="space-y-4" x-data="{ localHideCompleted: false }">
-                        <div class="sticky top-0 z-30 -mx-6 px-6 pt-3 pb-3.5 bg-white dark:bg-zinc-900 border-b border-zinc-100 dark:border-zinc-800 shadow-[0_6px_16px_-10px_rgba(0,0,0,0.08)] dark:shadow-none">
+                        <div class="-mx-6 px-6 pt-1 pb-3 border-b border-zinc-100 dark:border-zinc-800">
                             <div class="flex items-start gap-4">
                                 <div class="mt-0.5 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm shrink-0">
                                     <flux:icon.check-circle class="w-5 h-5" />
@@ -2245,7 +3158,7 @@ new class extends Component {
                                     }
                                  }"
                             >
-                                @include('livewire.workspace.partials.subtask-item', ['subtasks' => $selectedProject['subtasks'] ?? [], 'level' => 1, 'isOwner' => $canEditTask])
+                                @include('livewire.workspace.partials.subtask-item', ['subtasks' => $selectedProject['subtasks'] ?? [], 'level' => 1, 'isOwner' => $canEditTask, 'workspaceUsers' => $workspaceUsers])
                                 
                                 @if($canEditTask)
                                 <div class="pt-2 pl-2" x-data="{ isAdding: false, title: '', isSaving: false }" @trigger-add-subtask.window="isAdding = true; $nextTick(() => { document.getElementById('checklist-section').scrollIntoView({behavior: 'smooth', block: 'center'}); $refs.rootSubtaskInput.focus(); })">
@@ -2264,7 +3177,10 @@ new class extends Component {
                             </div>
                         </div>
                     </div>
+                    </div>
 
+                    {{-- TAB 2: Lampiran & Tautan --}}
+                    <div x-show="activeTab === 'attachments'" x-cloak class="space-y-8">
                     {{-- 5. Attachments --}}
                     <div class="flex items-start gap-4">
                         <div class="mt-1 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm">
@@ -2272,6 +3188,12 @@ new class extends Component {
                         </div>
                         <div class="flex-1 space-y-4">
                             <h3 class="text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">Attachments</h3>
+                            @if(empty($selectedProject['attachments']) && empty($selectedProject['urls']) && !$canEditTask)
+                                <div class="text-center py-8 px-4 rounded-2xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30">
+                                    <flux:icon.paper-clip class="w-8 h-8 mx-auto text-zinc-300 dark:text-zinc-600 mb-2" />
+                                    <p class="text-zinc-500 dark:text-zinc-400 text-sm font-medium">Belum ada lampiran atau tautan pada tugas ini.</p>
+                                </div>
+                            @endif
                             @if(!empty($selectedProject['attachments']))
                             <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
                                 @foreach($selectedProject['attachments'] as $attachment)
@@ -2375,9 +3297,102 @@ new class extends Component {
                         </div>
                     </div>
                     @endif
+                    </div>
 
-                    {{-- 6. Activity & Comments --}}
+                    {{-- TAB 2: Time Tracking (Append-Only) --}}
+                    <div x-show="activeTab === 'time'" x-cloak>
+                    <div class="flex items-start gap-4">
+                        <div class="mt-1 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm">
+                            <flux:icon.clock class="w-5 h-5" />
+                        </div>
+                        <div class="flex-1 min-w-0 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-2.5">
+                                    <h3 class="text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">Time Tracking</h3>
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-700/50 tabular-nums">
+                                        Total: {{ $loggedHours }}j {{ $loggedRemainder }}m
+                                    </span>
+                                </div>
+
+                                @if($canLogTimeHere)
+                                    <div class="flex items-center gap-2">
+                                        @if($myActiveTimer)
+                                            <flux:button size="xs" variant="danger" icon="stop" wire:click="stopTimer">
+                                                Stop Timer
+                                            </flux:button>
+                                        @else
+                                            <flux:button size="xs" variant="primary" icon="play" wire:click="startTimer">
+                                                Mulai Timer
+                                            </flux:button>
+                                        @endif
+                                    </div>
+                                @endif
+                            </div>
+
+                            @if($canLogTimeHere)
+                            @php
+                                $currentStageTitle = collect($this->columns)->firstWhere('id', $selectedProject['workspace_column_id'] ?? null)['title'] ?? 'Umum';
+                            @endphp
+                            <div class="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-700/70">
+                                <input type="date" wire:model="manualTimeDate" title="Tanggal kerja" class="h-8 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-800 dark:text-zinc-200" />
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-[11px] text-zinc-500 dark:text-zinc-400">Dari</span>
+                                    <input type="time" wire:model="manualTimeStart" title="Jam mulai" class="h-8 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-800 dark:text-zinc-200" />
+                                    <span class="text-[11px] text-zinc-500 dark:text-zinc-400">s/d</span>
+                                    <input type="time" wire:model="manualTimeEnd" title="Jam selesai" class="h-8 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-800 dark:text-zinc-200" @keydown.enter="$wire.addManualTimeLog()" />
+                                </div>
+                                <flux:button size="xs" variant="subtle" icon="plus" wire:click="addManualTimeLog">Catat Waktu</flux:button>
+                                <span class="ml-auto text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    Tahapan otomatis: <strong class="text-indigo-600 dark:text-indigo-400">{{ $currentStageTitle }}</strong>
+                                </span>
+                            </div>
+                            @endif
+
+                            @if($timeLogsList->isNotEmpty())
+                            <div class="space-y-1.5 max-h-64 overflow-y-auto custom-scrollbar">
+                                @foreach($timeLogsList as $tLog)
+                                    <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 text-xs">
+                                        <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                                            <span class="font-semibold text-zinc-800 dark:text-zinc-200 shrink-0">{{ $tLog['user']['name'] ?? 'User' }}</span>
+                                            @if(!empty($tLog['description']))
+                                                <span class="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-medium text-[10px] shrink-0">{{ $tLog['description'] }}</span>
+                                            @endif
+                                            @if(empty($tLog['end_time']))
+                                                <span class="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-bold text-[10px]">Sedang berjalan ({{ \Carbon\Carbon::parse($tLog['start_time'])->format('H:i') }})</span>
+                                            @else
+                                                @if(!empty($tLog['start_time']))
+                                                    <span class="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums shrink-0">
+                                                        {{ \Carbon\Carbon::parse($tLog['start_time'])->format('d M, H:i') }}–{{ \Carbon\Carbon::parse($tLog['end_time'])->format('H:i') }}
+                                                    </span>
+                                                @endif
+                                                <span class="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 font-bold tabular-nums shrink-0">{{ (int) ($tLog['duration_minutes'] ?? 0) }} menit</span>
+                                            @endif
+                                        </div>
+                                        <div class="flex items-center gap-2 shrink-0">
+                                            <span class="text-[10px] text-zinc-400">{{ \Carbon\Carbon::parse($tLog['created_at'])->diffForHumans() }}</span>
+                                            @if($isAdminOrLeader)
+                                                <button type="button" wire:click="deleteTimeLog({{ $tLog['id'] }})" wire:confirm="Hapus catatan time log ini?" class="text-zinc-400 hover:text-red-500 transition-colors" title="Hapus Time Log">
+                                                    <flux:icon.trash class="w-3.5 h-3.5" />
+                                                </button>
+                                            @endif
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                            @else
+                            <div class="text-center py-8 px-4 rounded-2xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30">
+                                <flux:icon.clock class="w-8 h-8 mx-auto text-zinc-300 dark:text-zinc-600 mb-2" />
+                                <p class="text-zinc-500 dark:text-zinc-400 text-sm font-medium">Belum ada catatan waktu. Gunakan tombol Timer di atas atau catat jam kerja manual di sini.</p>
+                            </div>
+                            @endif
+                        </div>
+                    </div>
+                    </div>
+
+                    {{-- TAB 3: Activity & Comments --}}
+                    <div x-show="activeTab === 'comments'" x-cloak>
                     @include('livewire.workspace.partials.project-activity')
+                    </div>
                 </div>
             </div>
             @endif
@@ -2386,6 +3401,15 @@ new class extends Component {
         </div>
         </div>
     </flux:modal>
+
+    <x-rich-editor-modal 
+        title="EDITOR DESKRIPSI"
+        subtitle="Mode Lengkap"
+        wireModel="tempDescription"
+        onSave="await $wire.saveRichDescription(); $dispatch('task-updated'); showEditor = false;"
+        onCancel="showEditor = false"
+        showVariable="showEditor"
+    />
 
     {{-- Create Label Modal --}}
     <flux:modal name="create-label-modal" class="w-full max-w-sm" x-data="{ newLabelName: '', newLabelColor: '#6366f1' }">
@@ -2431,15 +3455,6 @@ new class extends Component {
             </div>
         </div>
     </flux:modal>
-
-    <x-rich-editor-modal 
-        title="EDITOR DESKRIPSI"
-        subtitle="Mode Lengkap"
-        wireModel="tempDescription"
-        onSave="await $wire.saveRichDescription(); $dispatch('task-updated'); $dispatch('close-rich-editor');"
-        onCancel="$dispatch('close-rich-editor')"
-        showVariable="showEditor"
-    />
 
     @include('livewire.workspace.partials.project-log-modal')
 

@@ -17,16 +17,24 @@ class TaskSubtask extends Model
         'is_completed',
         'requires_input',
         'input_value',
+        'assignee_id',
+        'due_date',
     ];
 
     protected $casts = [
         'is_completed' => 'boolean',
         'requires_input' => 'boolean',
+        'due_date' => 'date',
     ];
 
     public function project()
     {
         return $this->belongsTo(Task::class, 'task_id');
+    }
+
+    public function assignee()
+    {
+        return $this->belongsTo(User::class, 'assignee_id');
     }
 
     public function parent()

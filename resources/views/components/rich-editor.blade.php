@@ -22,11 +22,10 @@
     </div>
 
     <div class="w-full max-w-full flex-1 h-full min-h-0 flex flex-col bg-white dark:bg-zinc-900 relative z-0 rounded-lg overflow-hidden">
-        <textarea x-ref="textarea" class="w-full flex-1 h-full border-0 focus:outline-none p-4 text-sm text-zinc-800 dark:text-zinc-200 bg-transparent resize-none"></textarea>
+        <textarea id="{{ $id }}" x-ref="textarea" class="w-full flex-1 h-full border-0 focus:outline-none p-4 text-sm text-zinc-800 dark:text-zinc-200 bg-transparent resize-none"></textarea>
     </div>
 
-    <template x-teleport="body">
-        <div x-show="showMedia" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 scale-95" x-transition:enter-end="opacity-100 scale-100" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-95" style="display: none;" class="fixed inset-0 z-[200] flex flex-col bg-white dark:bg-zinc-900">
+    <div x-show="showMedia" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 scale-95" x-transition:enter-end="opacity-100 scale-100" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-95" style="display: none;" class="fixed inset-0 z-[200] flex flex-col bg-white dark:bg-zinc-900">
             <div class="p-4 border-b border-zinc-200 dark:border-zinc-700 flex items-center justify-between gap-4 shrink-0">
                 <div>
                     <h3 class="font-bold text-zinc-800 dark:text-zinc-100 text-base">📁 Media Library</h3>
@@ -101,7 +100,6 @@
                 </div>
             </div>
         </div>
-    </template>
 </div>
 
 @once

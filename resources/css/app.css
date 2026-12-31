@@ -108,7 +108,8 @@ select:focus[data-flux-control] {
 }
 
 .tox-silver-sink,
-#tinymce-aux-container {
+#tinymce-aux-container,
+.tinymce-aux-host {
     position: fixed !important;
     top: 0 !important;
     left: 0 !important;
@@ -120,7 +121,8 @@ select:focus[data-flux-control] {
 }
 
 .tox-silver-sink > *,
-#tinymce-aux-container > * {
+#tinymce-aux-container > *,
+.tinymce-aux-host > * {
     pointer-events: auto !important;
 }
 

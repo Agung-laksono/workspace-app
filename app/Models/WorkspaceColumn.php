@@ -17,10 +17,12 @@ class WorkspaceColumn extends Model
         'parent_id',
         'type',
         'is_hidden',
+        'wip_limit',
     ];
 
     protected $casts = [
         'is_hidden' => 'boolean',
+        'wip_limit' => 'integer',
     ];
 
     public function workspace()

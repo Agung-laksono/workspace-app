@@ -72,7 +72,8 @@
                     }
                 }
                 
-                $priorityConfig = match($project['priority'] ?? 'normal') {
+                $normalizedPriority = \App\Models\Task::normalizePriority($project['priority'] ?? 'normal');
+                $priorityConfig = match($normalizedPriority) {
                     'critical' => ['label' => 'Critical', 'color' => '#ef4444'],
                     'high'     => ['label' => 'High', 'color' => '#f97316'],
                     'normal'   => ['label' => 'Normal', 'color' => '#e4e4e7'], // Default grey border for normal
@@ -81,6 +82,12 @@
                 };
                 
                 $borderColor = $priorityConfig['color'];
+                $isBlocked = collect($project['linked_from'] ?? [])->contains(function ($lnk) {
+                    if (($lnk['relation_type'] ?? '') !== 'blocks') return false;
+                    $blocker = $lnk['from_project'] ?? null;
+                    return $blocker && empty($blocker['completed_at']) && (($blocker['workspace_column']['type'] ?? 'normal') !== 'done');
+                });
+                $loggedMinutes = (int) collect($project['time_logs'] ?? [])->sum('duration_minutes');
             @endphp
             <div x-data="{
                     inlineToast: null,
@@ -212,9 +219,14 @@
                     </div>
                 </div>
 
-                {{-- Tags: Priority + Platform + Labels --}}
-                @if($hasTags)
+                {{-- Tags: Blocked + Priority + Platform + Labels --}}
+                @if($hasTags || $isBlocked)
                 <div class="flex flex-wrap gap-1 mb-2">
+                    @if($isBlocked)
+                        <span class="inline-flex items-center gap-0.5 rounded-md bg-rose-100 dark:bg-rose-900/40 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-500/30" title="Menunggu task blocker selesai">
+                            ⛔ Blocked
+                        </span>
+                    @endif
                     @if($hasPriority)
                         <span class="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset"
                               style="background-color: {{ $priorityConfig['color'] }}15; color: {{ $priorityConfig['color'] }}; box-shadow: inset 0 0 0 1px {{ $priorityConfig['color'] }}30;">
@@ -226,8 +238,11 @@
                     @endif
                     @if($hasLabels)
                         @foreach($project['labels'] as $label)
+                            @php
+                                $labelHex = \App\Models\TaskLabel::resolveHexColor($label['color'] ?? null);
+                            @endphp
                             <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide"
-                                  style="background-color: {{ $label['color'] }}20; color: {{ $label['color'] }}; border: 1px solid {{ $label['color'] }}40;">
+                                  style="background-color: {{ $labelHex }}20; color: {{ $labelHex }}; border: 1px solid {{ $labelHex }}40;">
                                 {{ strtoupper($label['name']) }}
                             </span>
                         @endforeach
@@ -273,6 +288,14 @@
                         <span class="flex items-center gap-0.5" title="{{ $project['urls_count'] }} link">
                             <flux:icon.link class="w-3 h-3"/>
                             {{ $project['urls_count'] }}
+                        </span>
+                        @endif
+
+                        {{-- Time logged --}}
+                        @if($loggedMinutes > 0)
+                        <span class="flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-medium tabular-nums" title="Total waktu tercatat">
+                            <flux:icon.clock class="w-3 h-3"/>
+                            {{ $loggedMinutes >= 60 ? intdiv($loggedMinutes, 60) . 'j' : $loggedMinutes . 'm' }}
                         </span>
                         @endif
                     </div>

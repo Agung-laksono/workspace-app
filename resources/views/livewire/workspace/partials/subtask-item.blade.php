@@ -84,7 +84,39 @@
                     <div x-show="editing" style="display: none;" class="flex-1 mr-2">
                         <input x-ref="editInput" type="text" x-model="editTitle" @keydown.enter="saveRename()" @keydown.escape="editing = false; editTitle = originalTitle" @blur="saveRename()" class="w-full text-[14px] bg-white dark:bg-zinc-800 border-zinc-300 dark:border-zinc-600 rounded-md shadow-sm focus:border-indigo-500 focus:ring-indigo-500 py-0.5 px-2 outline-none dark:text-white">
                     </div>
-                    <div class="opacity-100 lg:opacity-0 group-hover/row:opacity-100 transition-opacity shrink-0 ml-2 flex items-center">
+                    <div class="opacity-100 lg:opacity-0 group-hover/row:opacity-100 transition-opacity shrink-0 ml-2 flex items-center gap-1">
+                        {{-- Subtask Assignee & Due Date quick badges/pickers --}}
+                        @if($isOwner ?? false)
+                            <div class="hidden sm:flex items-center gap-1" @click.stop>
+                                <flux:dropdown position="bottom end">
+                                    <button type="button" title="Atur Penanggung Jawab Subtask" class="inline-flex items-center gap-1 h-6 px-1.5 rounded-lg text-[11px] text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 transition-colors">
+                                        @if(!empty($subtask['assignee']))
+                                            <span class="w-4 h-4 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-[9px] font-bold flex items-center justify-center">{{ substr($subtask['assignee']['name'], 0, 1) }}</span>
+                                        @else
+                                            <flux:icon.user-plus class="w-3.5 h-3.5" />
+                                        @endif
+                                    </button>
+                                    <flux:menu class="max-h-56 overflow-y-auto w-48">
+                                        <flux:menu.heading>Assignee Subtask</flux:menu.heading>
+                                        <flux:menu.item wire:click="assignSubtask({{ $subtask['id'] }}, null)">Tanpa Assignee</flux:menu.item>
+                                        @foreach(($workspaceUsers ?? []) as $wUser)
+                                            <flux:menu.item wire:click="assignSubtask({{ $subtask['id'] }}, {{ $wUser['id'] }})">
+                                                <div class="flex items-center justify-between w-full">
+                                                    <span class="truncate">{{ $wUser['name'] }}</span>
+                                                    @if((int)($subtask['assignee_id'] ?? 0) === (int)$wUser['id'])
+                                                        <flux:icon.check class="w-3.5 h-3.5 text-indigo-500" />
+                                                    @endif
+                                                </div>
+                                            </flux:menu.item>
+                                        @endforeach
+                                    </flux:menu>
+                                </flux:dropdown>
+                                <label class="relative inline-flex items-center justify-center h-6 px-1.5 rounded-lg text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 cursor-pointer" title="Atur Deadline Subtask">
+                                    <flux:icon.calendar class="w-3.5 h-3.5" />
+                                    <input type="date" value="{{ !empty($subtask['due_date']) ? \Carbon\Carbon::parse($subtask['due_date'])->format('Y-m-d') : '' }}" @change="$wire.updateSubtaskDueDate({{ $subtask['id'] }}, $event.target.value)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                                </label>
+                            </div>
+                        @endif
                         {{-- Mobile (< sm): Dropdown Menu --}}
                         <div class="sm:hidden flex items-center">
                             <flux:dropdown position="bottom end">
@@ -126,6 +158,27 @@
                         </div>
                     </div>
                 </div>
+
+                @if(!empty($subtask['assignee']) || !empty($subtask['due_date']))
+                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                        @if(!empty($subtask['assignee']))
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold">
+                                <span class="w-3.5 h-3.5 rounded-full bg-indigo-200 dark:bg-indigo-700/60 flex items-center justify-center text-[8px] font-bold">{{ substr($subtask['assignee']['name'], 0, 1) }}</span>
+                                {{ $subtask['assignee']['name'] }}
+                            </span>
+                        @endif
+                        @if(!empty($subtask['due_date']))
+                            @php
+                                $subDue = \Carbon\Carbon::parse($subtask['due_date'])->startOfDay();
+                                $subOverdue = !$subtask['is_completed'] && $subDue->lt(\Carbon\Carbon::today());
+                            @endphp
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold {{ $subOverdue ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300' }}">
+                                <flux:icon.calendar class="w-2.5 h-2.5" />
+                                {{ $subDue->format('d M') }}
+                            </span>
+                        @endif
+                    </div>
+                @endif
                 
                 @if($subtask['requires_input'])
                     <div class="mt-2 mb-1" x-data="{ inputValue: {{ json_encode($subtask['input_value'] ?? '') }} }">
@@ -155,7 +208,7 @@
                      }"
                 >
                     @if(isset($subtask['children']) && count($subtask['children']) > 0)
-                        @include('livewire.workspace.partials.subtask-item', ['subtasks' => $subtask['children'], 'level' => $level + 1, 'isOwner' => $isOwner ?? false])
+                        @include('livewire.workspace.partials.subtask-item', ['subtasks' => $subtask['children'], 'level' => $level + 1, 'isOwner' => $isOwner ?? false, 'workspaceUsers' => $workspaceUsers ?? []])
                     @endif
                     
                     @if(($isOwner ?? false) && $level < 5)

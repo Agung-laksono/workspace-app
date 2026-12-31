@@ -120,7 +120,10 @@
 
                                                     {{-- Referenced Item Quote Card --}}
                                                     @if($refType)
-                                                        <div @click="let el = document.getElementById({{ Js::from($refId) }}); if(el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('ring-4', 'ring-amber-500/50'); setTimeout(() => el.classList.remove('ring-4', 'ring-amber-500/50'), 2000); }"
+                                                        @php
+                                                            $refTargetTab = in_array(strtolower((string) $refType), ['lampiran', 'tautan'], true) ? 'attachments' : 'work';
+                                                        @endphp
+                                                        <div @click="$dispatch('switch-task-tab', '{{ $refTargetTab }}'); $nextTick(() => { let el = document.getElementById({{ Js::from($refId) }}); if(el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('ring-4', 'ring-amber-500/50'); setTimeout(() => el.classList.remove('ring-4', 'ring-amber-500/50'), 2000); } })"
                                                              class="mb-2.5 border-l-[3px] border-amber-500 dark:border-amber-400 bg-amber-50/60 dark:bg-amber-950/20 hover:bg-amber-50 dark:hover:bg-amber-950/35 border border-amber-200/70 dark:border-amber-700/40 rounded-r-xl rounded-l-sm px-3 py-2 cursor-pointer transition-all group/ref max-w-full"
                                                              title="Klik untuk melihat referensi asli">
                                                             <div class="flex items-center justify-between gap-2 text-xs font-semibold text-amber-700 dark:text-amber-400 mb-0.5">
@@ -415,4 +418,3 @@
                             </div>
                         </div>
                     </div>
-                </div>

@@ -406,10 +406,14 @@
         </div>
     </div>
 
-    {{-- Kanban / Table Area --}}
+    {{-- Kanban / Table / Calendar / Timeline Area --}}
     <div class="flex-1 min-h-0 flex flex-col px-0 lg:px-6 transition-all duration-300"
          :class="isSidebarDesktop ? 'pt-2' : (showHeader ? 'pt-[48px] sm:pt-[56px] lg:pt-[60px]' : 'pt-1 lg:pt-2')">
         
+        @if(isset($subbar))
+            {{ $subbar }}
+        @endif
+
         @if($viewMode === 'kanban')
             <div x-ref="boardContainer"
                  @mousedown="startDragging" 
@@ -430,6 +434,14 @@
         @elseif($viewMode === 'table')
             <div class="flex-1 min-h-0 overflow-y-auto w-full custom-scrollbar">
                 {{ $table_layout ?? '' }}
+            </div>
+        @elseif($viewMode === 'calendar')
+            <div class="flex-1 min-h-0 overflow-y-auto w-full custom-scrollbar">
+                {{ $calendar_layout ?? '' }}
+            </div>
+        @elseif($viewMode === 'timeline')
+            <div class="flex-1 min-h-0 overflow-y-auto w-full custom-scrollbar">
+                {{ $timeline_layout ?? '' }}
             </div>
         @endif
     </div>

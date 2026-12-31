@@ -6,6 +6,7 @@ use App\Models\Workspace;
 use App\Support\HtmlSanitizer;
 use App\Support\ImageUploadHelper;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -17,6 +18,7 @@ class BoardList extends Component
     public bool $showGuideModal = false;
     public $newWorkspaceName = '';
     public $newWorkspaceDescription = '';
+    public string $newWorkspaceTemplate = 'standard';
     public $cover_image = null;
 
     public bool $showEditModal = false;
@@ -34,21 +36,26 @@ class BoardList extends Component
         $this->validate([
             'newWorkspaceName' => 'required|string|max:255',
             'newWorkspaceDescription' => 'nullable|string',
+            'newWorkspaceTemplate' => 'required|in:standard,content,sprint,empty',
         ]);
 
         $coverImagePath = $this->saveCoverImage($this->cover_image);
 
-        $workspace = Workspace::create([
-            'name' => $this->newWorkspaceName,
-            'description' => HtmlSanitizer::clean($this->newWorkspaceDescription),
-            'owner_id' => $user->id,
-            'cover_image' => $coverImagePath,
-            'is_active' => true,
-        ]);
+        DB::transaction(function () use ($user, $coverImagePath) {
+            $workspace = Workspace::create([
+                'name' => $this->newWorkspaceName,
+                'description' => HtmlSanitizer::clean($this->newWorkspaceDescription),
+                'owner_id' => $user->id,
+                'cover_image' => $coverImagePath,
+                'is_active' => true,
+            ]);
 
-        $workspace->users()->attach($user->id, ['role' => 'admin']);
+            $workspace->users()->attach($user->id, ['role' => 'admin']);
+            $workspace->applyColumnTemplate($this->newWorkspaceTemplate);
+        });
 
         $this->reset(['newWorkspaceName', 'newWorkspaceDescription', 'cover_image']);
+        $this->newWorkspaceTemplate = 'standard';
         $this->dispatch('reset-cropper');
         $this->showCreateModal = false;
     }

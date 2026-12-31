@@ -7,26 +7,14 @@
     'showVariable' => 'showEditor',
 ])
 
-<div x-show="{{ $showVariable }}"
-     x-transition.opacity.duration.200ms
-     :class="{{ $showVariable }} ? 'pointer-events-auto' : 'pointer-events-none'"
-     style="display: none;"
-     class="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6"
-     @keydown.escape.window="{{ $onCancel }}">
+<dialog wire:ignore.self
+        data-rich-editor-modal
+        x-effect="if ({{ $showVariable }}) { if (!$el.open) $el.showModal(); } else { if ($el.open) $el.close(); }"
+        @cancel.prevent="{{ $onCancel }}"
+        @click.self="{{ $onCancel }}"
+        class="fixed inset-0 m-0 p-4 sm:p-6 w-screen h-screen max-w-none max-h-none bg-transparent border-0 outline-none shadow-none items-center justify-center overflow-visible backdrop:bg-zinc-900/55 dark:backdrop:bg-zinc-950/80 backdrop:backdrop-blur-sm">
 
-    <div x-show="{{ $showVariable }}"
-         x-transition.opacity.duration.300ms
-         class="absolute inset-0 bg-zinc-900/50 dark:bg-zinc-900/80 backdrop-blur-sm"
-         @click="{{ $onCancel }}"></div>
-
-    <div x-show="{{ $showVariable }}"
-         x-transition:enter="ease-out duration-300"
-         x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
-         x-transition:leave="ease-in duration-200"
-         x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100"
-         x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-         class="relative bg-white dark:bg-zinc-900 rounded-xl shadow-2xl w-full max-w-[800px] h-[90vh] overflow-hidden flex flex-col">
+    <div class="relative bg-white dark:bg-zinc-900 rounded-xl shadow-2xl w-full max-w-[850px] h-[90vh] max-h-full overflow-hidden flex flex-col border border-zinc-200/80 dark:border-zinc-800">
 
         <div class="p-4 border-b border-zinc-200 dark:border-zinc-800 flex justify-between items-center bg-white dark:bg-zinc-900 shrink-0">
             <div>
@@ -58,4 +46,17 @@
             </flux:button>
         </div>
     </div>
-</div>
+
+    <div class="tinymce-aux-host" wire:ignore></div>
+</dialog>
+
+@once
+<style>
+    dialog[data-rich-editor-modal][open] {
+        display: flex;
+    }
+    dialog[data-rich-editor-modal]:not([open]) {
+        display: none;
+    }
+</style>
+@endonce

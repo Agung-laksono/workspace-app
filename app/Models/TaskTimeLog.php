@@ -18,6 +18,17 @@ class TaskTimeLog extends Model
         'description',
     ];
 
+    protected $casts = [
+        'start_time' => 'datetime',
+        'end_time' => 'datetime',
+        'duration_minutes' => 'integer',
+    ];
+
+    public function task()
+    {
+        return $this->belongsTo(Task::class, 'task_id');
+    }
+
     public function project()
     {
         return $this->belongsTo(Task::class, 'task_id');

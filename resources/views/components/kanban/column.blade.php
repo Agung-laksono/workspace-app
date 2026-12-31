@@ -45,7 +45,14 @@
                     {{ $headerActions }}
                 </div>
             @endif
-            <flux:badge size="sm" class="bg-zinc-100 dark:bg-zinc-800 shrink-0">{{ $count }}</flux:badge>
+            @php
+                $wipLimit = isset($column['wip_limit']) && $column['wip_limit'] > 0 ? (int) $column['wip_limit'] : null;
+                $wipExceeded = $wipLimit !== null && $count > $wipLimit;
+                $wipAtLimit = $wipLimit !== null && $count === $wipLimit;
+            @endphp
+            <flux:badge size="sm" class="{{ $wipExceeded ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 ring-1 ring-red-400/50' : ($wipAtLimit ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-zinc-100 dark:bg-zinc-800') }} shrink-0 tabular-nums" title="{{ $wipLimit ? 'WIP Limit: ' . $wipLimit : 'Jumlah Task' }}">
+                {{ $count }}{{ $wipLimit ? '/' . $wipLimit : '' }}
+            </flux:badge>
             <flux:button size="sm" variant="subtle" class="!px-1.5 !py-1.5 shrink-0" @click.stop="collapsed = !collapsed" x-bind:title="collapsed ? 'Buka Kolom' : 'Tutup Kolom'">
                 <flux:icon.arrows-up-down x-show="collapsed" class="w-4 h-4" />
                 <flux:icon.arrows-right-left x-show="!collapsed" class="w-4 h-4" />

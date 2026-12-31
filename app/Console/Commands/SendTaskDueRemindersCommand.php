@@ -22,7 +22,8 @@ class SendTaskDueRemindersCommand extends Command
         $tasks = Task::query()
             ->with(['assignees', 'workspace'])
             ->whereNull('completed_at')
-            ->whereDoesntHave('workspaceColumn', fn ($q) => $q->where('type', 'done'))
+            ->whereHas('workspace', fn ($q) => $q->where('is_active', true))
+            ->whereDoesntHave('workspaceColumn', fn ($q) => $q->whereIn('type', ['done', 'arsip']))
             ->whereNotNull('due_date')
             ->whereDate('due_date', '<=', $tomorrow)
             ->get();

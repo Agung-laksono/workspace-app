@@ -16,6 +16,7 @@ use Livewire\Volt\Component;
 use App\Models\TaskLabel;
 use App\Support\HtmlSanitizer;
 use App\Support\ImageUploadHelper;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Lazy;
 use Livewire\Attributes\Locked;
 
@@ -28,12 +29,27 @@ new #[Lazy] class extends Component {
     
     public array $columns = [];
     public string $search = '';
+    public string $filterAssignee = '';
+    public string $filterPriority = '';
+    public string $filterLabel = '';
+    public string $filterDue = '';
+
+    public string $viewMode = 'kanban'; // 'kanban' | 'table' | 'calendar' | 'timeline'
+    public string $tableSortField = 'position';
+    public string $tableSortDirection = 'asc';
+    public array $selectedTaskIds = [];
+    public string $bulkTargetColumnId = '';
+    public string $bulkPriority = '';
+    public int $calendarYear = 0;
+    public int $calendarMonth = 0;
 
     public $selectedProject = null;
     public string $newSubtaskTitle = '';
     public bool $showProjectModal = false;
     public bool $showOkrModal = false;
     public bool $showKpiModal = false;
+    public bool $showAnalyticsModal = false;
+    public bool $showTrashModal = false;
     public bool $showInfoModal = false;
     public bool $showRichEditorModal = false;
     public string $tempWorkspaceDescription = '';
@@ -58,6 +74,7 @@ new #[Lazy] class extends Component {
     public string $editingColumnColor = 'gray';
     public string $editingColumnType = 'normal';
     public bool $editingColumnIsHidden = false;
+    public $editingColumnWipLimit = '';
     public bool $showEditColumnModal = false;
     
     public ?string $columnToDeleteId = null;
@@ -99,8 +116,11 @@ new #[Lazy] class extends Component {
             abort(403, 'Workspace ini sedang dinonaktifkan.');
         }
 
+        $this->calendarYear = (int) now()->year;
+        $this->calendarMonth = (int) now()->month;
+
         $this->loadColumns();
-        $this->availableLabels = TaskLabel::all()->toArray();
+        $this->availableLabels = TaskLabel::forWorkspace($workspace->id)->get()->toArray();
         $this->loadProjects();
         if ($this->isAdminOrLeader) {
             $this->loadMembers();
@@ -192,16 +212,144 @@ new #[Lazy] class extends Component {
         $this->loadProjects();
     }
 
+    public function updatedFilterAssignee(): void
+    {
+        $this->loadProjects();
+    }
+
+    public function updatedFilterPriority(): void
+    {
+        $this->loadProjects();
+    }
+
+    public function updatedFilterLabel(): void
+    {
+        $this->loadProjects();
+    }
+
+    public function updatedFilterDue(): void
+    {
+        $this->loadProjects();
+    }
+
+    public function resetFilters(): void
+    {
+        $this->search = '';
+        $this->filterAssignee = '';
+        $this->filterPriority = '';
+        $this->filterLabel = '';
+        $this->filterDue = '';
+        $this->loadProjects();
+    }
+
+    public function setViewMode(string $mode): void
+    {
+        if (!in_array($mode, ['kanban', 'table', 'calendar', 'timeline'], true)) return;
+        $this->viewMode = $mode;
+        if ($mode === 'kanban') {
+            $this->dispatch('kanban-reinit');
+        }
+    }
+
+    public function prevCalendarMonth(): void
+    {
+        $dt = Carbon::create($this->calendarYear, $this->calendarMonth, 1)->subMonth();
+        $this->calendarYear = (int) $dt->year;
+        $this->calendarMonth = (int) $dt->month;
+    }
+
+    public function nextCalendarMonth(): void
+    {
+        $dt = Carbon::create($this->calendarYear, $this->calendarMonth, 1)->addMonth();
+        $this->calendarYear = (int) $dt->year;
+        $this->calendarMonth = (int) $dt->month;
+    }
+
+    public function goToCalendarToday(): void
+    {
+        $this->calendarYear = (int) now()->year;
+        $this->calendarMonth = (int) now()->month;
+    }
+
+    public function sortTable(string $field): void
+    {
+        if (!in_array($field, ['title', 'priority', 'due_date', 'position'], true)) return;
+        if ($this->tableSortField === $field) {
+            $this->tableSortDirection = $this->tableSortDirection === 'asc' ? 'desc' : 'asc';
+        } else {
+            $this->tableSortField = $field;
+            $this->tableSortDirection = 'asc';
+        }
+        $this->loadProjects();
+    }
+
+    public function toggleSelectAllTasks(): void
+    {
+        if (!$this->isAdminOrLeader) return;
+        $allIds = collect($this->projects)->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $this->selectedTaskIds = count($this->selectedTaskIds) === count($allIds) ? [] : $allIds;
+    }
+
+    public function applyBulkMove(): void
+    {
+        if (!$this->isAdminOrLeader || empty($this->selectedTaskIds) || empty($this->bulkTargetColumnId)) return;
+        $targetCol = collect($this->columns)->firstWhere('id', (int) $this->bulkTargetColumnId);
+        if (!$targetCol) return;
+        if (collect($this->columns)->where('parent_id', $targetCol['id'])->isNotEmpty()) return;
+
+        $isDoneCol = ($targetCol['type'] ?? 'normal') === 'done';
+        $tasks = Task::where('workspace_id', $this->workspace->id)->whereIn('id', $this->selectedTaskIds)->get();
+        foreach ($tasks as $t) {
+            $t->update([
+                'workspace_column_id' => $targetCol['id'],
+                'completed_at' => $isDoneCol ? now() : null,
+                'last_significant_update_at' => now(),
+            ]);
+            $t->recalculateLinkedKeyResults();
+            $this->recordActivity($t->id, 'Memindahkan tugas (bulk) ke kolom ' . $targetCol['title']);
+        }
+        $this->selectedTaskIds = [];
+        $this->bulkTargetColumnId = '';
+        $this->loadProjects();
+        $this->dispatch('kanban-reinit');
+        \Flux::toast('Tugas terpilih berhasil dipindahkan.', variant: 'success');
+    }
+
+    public function applyBulkPriority(): void
+    {
+        if (!$this->isAdminOrLeader || empty($this->selectedTaskIds)) return;
+        if (!in_array($this->bulkPriority, ['critical', 'high', 'normal', 'low'], true)) return;
+
+        Task::where('workspace_id', $this->workspace->id)
+            ->whereIn('id', $this->selectedTaskIds)
+            ->update(['priority' => $this->bulkPriority, 'last_significant_update_at' => now()]);
+
+        $this->selectedTaskIds = [];
+        $this->bulkPriority = '';
+        $this->loadProjects();
+        \Flux::toast('Prioritas tugas terpilih diperbarui.', variant: 'success');
+    }
+
     #[\Livewire\Attributes\On('task-updated')]
     public function loadProjects() {
         $query = $this->workspace->tasks()->with([
             'subtasks:id,task_id,is_completed', 
             'assignees:id,name,avatar',
             'labels:id,name,color',
+            'timeLogs:id,task_id,duration_minutes,end_time',
+            'linkedFrom:id,from_project_id,to_project_id,relation_type',
+            'linkedFrom.fromProject:id,title,completed_at,workspace_column_id',
+            'linkedFrom.fromProject.workspaceColumn:id,type',
             'userReads' => function($q) {
                 $q->where('user_id', auth()->id())->select('last_read_at');
             }
-        ])->withCount(['comments', 'attachments', 'urls'])->orderBy('position', 'asc');
+        ])->withCount(['comments', 'attachments', 'urls']);
+
+        if ($this->viewMode === 'table' && in_array($this->tableSortField, ['title', 'priority', 'due_date', 'position'], true)) {
+            $query->orderBy($this->tableSortField, $this->tableSortDirection);
+        } else {
+            $query->orderBy('position', 'asc');
+        }
 
         if (!$this->isAdminOrLeader) {
             $query->whereHas('workspaceColumn', fn($q) => $q->where('is_hidden', false));
@@ -220,6 +368,37 @@ new #[Lazy] class extends Component {
                 $q->where('title', 'like', "%{$escaped}%")
                     ->orWhere('platform', 'like', "%{$escaped}%");
             });
+        }
+
+        if ($this->filterAssignee === 'me') {
+            $query->whereHas('assignees', fn ($q) => $q->where('user_id', auth()->id()));
+        } elseif ($this->filterAssignee !== '') {
+            $assigneeId = (int) $this->filterAssignee;
+            $query->whereHas('assignees', fn ($q) => $q->where('user_id', $assigneeId));
+        }
+
+        if ($this->filterPriority !== '') {
+            $pFilter = $this->filterPriority;
+            if ($pFilter === 'normal') {
+                $query->whereIn('priority', ['normal', 'medium']);
+            } else {
+                $query->where('priority', $pFilter);
+            }
+        }
+
+        if ($this->filterLabel !== '') {
+            $labelId = (int) $this->filterLabel;
+            $query->whereHas('labels', fn ($q) => $q->where('task_labels.id', $labelId));
+        }
+
+        if ($this->filterDue === 'overdue') {
+            $query->whereNull('completed_at')->whereNotNull('due_date')->whereDate('due_date', '<', Carbon::today());
+        } elseif ($this->filterDue === 'today') {
+            $query->whereNull('completed_at')->whereDate('due_date', Carbon::today());
+        } elseif ($this->filterDue === 'week') {
+            $query->whereNull('completed_at')->whereBetween('due_date', [Carbon::today(), Carbon::today()->addDays(7)]);
+        } elseif ($this->filterDue === 'none') {
+            $query->whereNull('due_date');
         }
 
         $this->projects = $query->get()->toArray();
@@ -250,7 +429,8 @@ new #[Lazy] class extends Component {
         if (!$this->isAdminOrLeader) return;
         $title = trim($this->newTaskTitle);
         if ($title === '' || !$this->addingTaskToColumn) return;
-        if (!$this->workspace->columns()->where('id', $this->addingTaskToColumn)->exists()) return;
+        $targetCol = $this->workspace->columns()->find($this->addingTaskToColumn);
+        if (!$targetCol) return;
 
         $maxPosition = collect($this->projects)
             ->where('workspace_column_id', $this->addingTaskToColumn)
@@ -264,6 +444,8 @@ new #[Lazy] class extends Component {
             'workspace_id' => $this->workspace->id,
             'position' => $maxPosition + 1,
             'platform' => 'General',
+            'priority' => 'normal',
+            'completed_at' => $targetCol->type === 'done' ? now() : null,
         ]);
 
         $this->recordActivity($project->id, 'Membuat tugas baru');
@@ -443,6 +625,7 @@ new #[Lazy] class extends Component {
             $this->editingColumnColor = $col['color'] ?? 'gray';
             $this->editingColumnType = $col['type'] ?? 'normal';
             $this->editingColumnIsHidden = (bool)($col['is_hidden'] ?? false);
+            $this->editingColumnWipLimit = $col['wip_limit'] ?? '';
             $this->dispatch('open-edit-column-modal');
         }
     }
@@ -451,12 +634,16 @@ new #[Lazy] class extends Component {
         if (!$this->isAdminOrLeader || !$this->editingColumnId) return;
         $allowedTypes = ['normal', 'backlog', 'review', 'done', 'arsip'];
         $type = in_array($this->editingColumnType, $allowedTypes, true) ? $this->editingColumnType : 'normal';
+        $wipLimit = ($this->editingColumnWipLimit === '' || $this->editingColumnWipLimit === null)
+            ? null
+            : max(1, (int) $this->editingColumnWipLimit);
         
         $this->workspace->columns()->where('id', $this->editingColumnId)->update([
             'title' => trim($this->editingColumnTitle) ?: 'Kolom',
             'color' => $this->normalizeColumnColor($this->editingColumnColor),
             'type' => $type,
-            'is_hidden' => $this->editingColumnIsHidden
+            'is_hidden' => $this->editingColumnIsHidden,
+            'wip_limit' => $wipLimit,
         ]);
         
         $this->loadColumns();
@@ -652,30 +839,6 @@ new #[Lazy] class extends Component {
     }
     // --------------------------------
 
-    private function handleKeyResultProgressUpdate($project, $oldStatus, $newStatus) {
-        if ((int)$oldStatus === (int)$newStatus) return;
-        
-        $oldColumn = collect($this->columns)->firstWhere('id', (int)$oldStatus);
-        $newColumn = collect($this->columns)->firstWhere('id', (int)$newStatus);
-        
-        if (!$oldColumn || !$newColumn) return;
-        
-        $isMovingToDone = ($newColumn['type'] ?? 'normal') === 'done';
-        $isMovingFromDone = ($oldColumn['type'] ?? 'normal') === 'done';
-        
-        if ($isMovingToDone && !$isMovingFromDone) {
-            $project->load('keyResults');
-            foreach ($project->keyResults as $kr) {
-                $kr->increment('current_value', $kr->pivot->contribution ?? 1);
-            }
-        } elseif ($isMovingFromDone && !$isMovingToDone) {
-            $project->load('keyResults');
-            foreach ($project->keyResults as $kr) {
-                $kr->update(['current_value' => max($kr->start_value, $kr->current_value - ($kr->pivot->contribution ?? 1))]);
-            }
-        }
-    }
-
     private function canMoveTask($project, $newStatusId) {
         if ((int)$project->workspace_id !== (int)$this->workspace->id) return false;
         if ($this->isObserver) return false;
@@ -691,23 +854,37 @@ new #[Lazy] class extends Component {
         if ($newColumn['is_hidden'] ?? false) return false;
 
         if (!$project->assignees()->where('user_id', auth()->id())->exists()) return false;
-        
+
         $oldColumn = collect($this->columns)->firstWhere('id', $project->workspace_column_id);
-        
+
         $oldType = $oldColumn['type'] ?? 'normal';
         $newType = $newColumn['type'] ?? 'normal';
-        
+
         // Members cannot move out of or reorder inside Backlog, Review, Done
         if (in_array($oldType, ['backlog', 'review', 'done'])) {
             return false;
         }
-        
+
         // Members cannot move INTO Done
         if ($newType === 'done' && (int)$project->workspace_column_id !== (int)$newStatusId) {
             return false;
         }
-        
+
         return true;
+    }
+
+    private function checkWipLimitWarning(array $targetColumn, int $newColumnId, int $movingCount = 1): void
+    {
+        $wipLimit = isset($targetColumn['wip_limit']) && $targetColumn['wip_limit'] > 0 ? (int) $targetColumn['wip_limit'] : null;
+        if ($wipLimit === null) {
+            return;
+        }
+        $currentCount = Task::where('workspace_id', $this->workspace->id)
+            ->where('workspace_column_id', $newColumnId)
+            ->count();
+        if ($currentCount > $wipLimit) {
+            \Flux::toast("Peringatan WIP Limit: kolom '{$targetColumn['title']}' kini berisi {$currentCount}/{$wipLimit} task.", variant: 'warning');
+        }
     }
 
     public function reorder($orderedIds, $newStatus) {
@@ -721,6 +898,7 @@ new #[Lazy] class extends Component {
         $isDoneColumn = ($targetColumn['type'] ?? 'normal') === 'done';
         $movedTaskId = null;
         $movedAssigneeIds = [];
+        $hasMovedIntoColumn = false;
 
         foreach ($orderedIds as $index => $id) {
             $project = Task::where('workspace_id', $this->workspace->id)->find($id);
@@ -732,9 +910,9 @@ new #[Lazy] class extends Component {
                 $isNewColumn = (int)$project->workspace_column_id !== (int)$newStatus;
                 if ($isNewColumn) {
                     $this->recordActivity($id, 'Memindahkan tugas ke kolom ' . $columnTitle);
-                    $this->handleKeyResultProgressUpdate($project, $project->workspace_column_id, $newStatus);
                     $movedTaskId = $project->id;
                     $movedAssigneeIds = $project->assignees()->pluck('users.id')->toArray();
+                    $hasMovedIntoColumn = true;
                 }
 
                 $updateData = [
@@ -750,9 +928,13 @@ new #[Lazy] class extends Component {
                 $project->update($updateData);
                 
                 if ($isNewColumn) {
+                    $project->recalculateLinkedKeyResults();
                     $project->userReads()->syncWithoutDetaching([auth()->id() => ['last_read_at' => now()]]);
                 }
             }
+        }
+        if ($hasMovedIntoColumn) {
+            $this->checkWipLimitWarning($targetColumn, (int) $newStatus);
         }
         $this->loadProjects();
         WorkspaceTaskUpdated::safeDispatch($this->workspace->id, 'task_reordered', [
@@ -784,14 +966,15 @@ new #[Lazy] class extends Component {
                 return;
             }
             $this->recordActivity($projectId, 'Memindahkan tugas ke kolom ' . $columnTitle);
-            $this->handleKeyResultProgressUpdate($project, $project->workspace_column_id, $newStatus);
             $project->update([
                 'workspace_column_id' => (int)$newStatus,
                 'last_significant_update_at' => now(),
                 'completed_at' => $isDoneColumn ? now() : null,
             ]);
+            $project->recalculateLinkedKeyResults();
             $project->userReads()->syncWithoutDetaching([auth()->id() => ['last_read_at' => now()]]);
             $assigneeIds = $project->assignees()->pluck('users.id')->toArray();
+            $this->checkWipLimitWarning($targetColumn, (int) $newStatus);
         }
         
         $this->loadProjects();
@@ -806,6 +989,135 @@ new #[Lazy] class extends Component {
         if ($this->selectedProject && $this->selectedProject['id'] == $projectId) {
             $this->selectedProject = collect($this->projects)->firstWhere('id', $projectId);
         }
+    }
+
+    #[Computed]
+    public function trashedTasks()
+    {
+        if (!$this->isAdminOrLeader) {
+            return collect();
+        }
+        return Task::onlyTrashed()
+            ->where('workspace_id', $this->workspace->id)
+            ->orderByDesc('deleted_at')
+            ->get();
+    }
+
+    public function restoreTask(int $taskId): void
+    {
+        if (!$this->isAdminOrLeader) return;
+        $task = Task::onlyTrashed()->where('workspace_id', $this->workspace->id)->find($taskId);
+        if (!$task) return;
+
+        $task->restore();
+        $task->recalculateLinkedKeyResults();
+        $this->recordActivity($task->id, 'Memulihkan tugas dari Trash');
+        $this->loadProjects();
+        $this->dispatch('kanban-reinit');
+        \Flux::toast('Tugas dipulihkan.', variant: 'success');
+    }
+
+    public function forceDeleteTask(int $taskId): void
+    {
+        if (!$this->isAdminOrLeader) return;
+        $task = Task::onlyTrashed()->where('workspace_id', $this->workspace->id)->find($taskId);
+        if (!$task) return;
+
+        $task->forceDelete();
+        \Flux::toast('Tugas dihapus permanen.', variant: 'warning');
+    }
+
+    #[Computed]
+    public function workspaceAnalytics(): array
+    {
+        $tasks = $this->workspace->tasks()->with(['assignees:id,name', 'timeLogs', 'workspaceColumn:id,title,type'])->get();
+        $total = $tasks->count();
+        $doneTasks = $tasks->filter(fn ($t) => $t->completed_at !== null || ($t->workspaceColumn?->type === 'done'));
+        $doneCount = $doneTasks->count();
+
+        $withDueAndDone = $doneTasks->filter(fn ($t) => $t->due_date !== null && $t->completed_at !== null);
+        $onTimeCount = $withDueAndDone->filter(fn ($t) => $t->completed_at->startOfDay()->lte($t->due_date->endOfDay()))->count();
+        $onTimeRate = $withDueAndDone->isNotEmpty() ? round(($onTimeCount / $withDueAndDone->count()) * 100, 1) : 100.0;
+
+        $cycleTasks = $doneTasks->filter(fn ($t) => $t->completed_at !== null && $t->created_at !== null);
+        $avgCycleDays = $cycleTasks->isNotEmpty()
+            ? round($cycleTasks->avg(fn ($t) => max(0, $t->created_at->diffInHours($t->completed_at)) / 24), 1)
+            : 0.0;
+
+        $overdueCount = $tasks->filter(function ($t) {
+            if ($t->completed_at !== null) return false;
+            if (in_array($t->workspaceColumn?->type, ['done', 'arsip'], true)) return false;
+            return $t->due_date !== null && $t->due_date->endOfDay()->isPast();
+        })->count();
+
+        $byColumn = collect($this->columns)
+            ->filter(fn ($c) => collect($this->columns)->where('parent_id', $c['id'])->isEmpty())
+            ->map(fn ($c) => [
+                'title' => $c['title'],
+                'count' => $tasks->where('workspace_column_id', $c['id'])->count(),
+            ])->values()->all();
+
+        $members = $this->workspace->users;
+        $memberWorkload = $members->map(function ($m) use ($tasks) {
+            $assigned = $tasks->filter(fn ($t) => $t->assignees->contains('id', $m->id));
+            $done = $assigned->filter(fn ($t) => $t->completed_at !== null || ($t->workspaceColumn?->type === 'done'))->count();
+            $logged = (int) $tasks->flatMap->timeLogs->where('user_id', $m->id)->sum('duration_minutes');
+            return [
+                'name' => $m->name,
+                'active_tasks' => $assigned->count() - $done,
+                'done_tasks' => $done,
+                'logged_minutes' => $logged,
+            ];
+        })->values()->all();
+
+        $timeByStage = $tasks->flatMap->timeLogs
+            ->whereNotNull('end_time')
+            ->groupBy(fn ($log) => trim((string) ($log->description ?: 'Umum')))
+            ->map(fn ($group, $stage) => [
+                'stage' => $stage,
+                'minutes' => (int) $group->sum('duration_minutes'),
+            ])
+            ->sortByDesc('minutes')
+            ->values()
+            ->all();
+
+        return [
+            'total_count' => $total,
+            'done_count' => $doneCount,
+            'on_time_rate' => $onTimeRate,
+            'avg_cycle_days' => $avgCycleDays,
+            'overdue_count' => $overdueCount,
+            'by_column' => $byColumn,
+            'member_workload' => $memberWorkload,
+            'time_by_stage' => $timeByStage,
+        ];
+    }
+
+    public function exportTasksCsv()
+    {
+        $tasks = $this->workspace->tasks()->with(['workspaceColumn:id,title', 'assignees:id,name', 'timeLogs'])->orderBy('position')->get();
+        $filename = \Illuminate\Support\Str::slug($this->workspace->name ?: 'workspace') . '-tasks-' . now()->format('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($tasks) {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, ['ID', 'Judul', 'Kolom', 'Prioritas', 'Platform', 'Assignees', 'Start Date', 'Due Date', 'Completed At', 'Budget', 'Time Logged (Menit)']);
+            foreach ($tasks as $t) {
+                fputcsv($handle, [
+                    $t->id,
+                    $t->title,
+                    $t->workspaceColumn?->title ?? '-',
+                    Task::normalizePriority($t->priority),
+                    $t->platform ?? '-',
+                    $t->assignees->pluck('name')->implode(', '),
+                    $t->start_date?->format('Y-m-d') ?? '',
+                    $t->due_date?->format('Y-m-d') ?? '',
+                    $t->completed_at?->format('Y-m-d H:i') ?? '',
+                    $t->budget ?? '',
+                    (int) $t->timeLogs->sum('duration_minutes'),
+                ]);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
 };
@@ -875,6 +1187,7 @@ new #[Lazy] class extends Component {
 <x-kanban.board
     component-id="workspace-{{ $workspace->id }}"
     :workspace-id="$workspace->id"
+    :view-mode="$viewMode"
     :title="$workspace->name"
     :subtitle="!empty($workspace->description) ? \Illuminate\Support\Str::words(html_entity_decode(strip_tags($workspace->description)), 5) : 'Kelola tugas workspace Anda di sini.'"
     search-placeholder="Cari task...">
@@ -940,6 +1253,16 @@ new #[Lazy] class extends Component {
             <div class="relative" x-data="{ showMobileMenu: false }" @click.outside="showMobileMenu = false">
                 <flux:button type="button" @click="showMobileMenu = !showMobileMenu" variant="subtle" size="sm" icon="ellipsis-horizontal" title="Menu Lainnya" />
                 <div x-show="showMobileMenu" x-transition.opacity x-cloak class="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-xl p-2 z-[9999] space-y-1">
+                    <button type="button" wire:click="$set('showAnalyticsModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
+                        <flux:icon.presentation-chart-line class="w-4 h-4 text-emerald-500 shrink-0" />
+                        <span>Analitik Workspace</span>
+                    </button>
+                    @if($isAdminOrLeader)
+                    <button type="button" wire:click="$set('showTrashModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
+                        <flux:icon.trash class="w-4 h-4 text-rose-500 shrink-0" />
+                        <span>Trash (Tugas Terhapus)</span>
+                    </button>
+                    @endif
                     <button type="button" wire:click="$set('showInfoModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
                         <flux:icon.information-circle class="w-4 h-4 text-indigo-500 shrink-0" />
                         <span>Panduan Workspace</span>
@@ -962,6 +1285,10 @@ new #[Lazy] class extends Component {
             <flux:button wire:click="$set('showMembersModal', true)" variant="subtle" size="sm" icon="users">Members</flux:button>
             <flux:button variant="subtle" size="sm" icon="flag" wire:click="$set('showOkrModal', true)">OKR</flux:button>
             <flux:button variant="subtle" size="sm" icon="chart-bar" wire:click="$set('showKpiModal', true)">KPI</flux:button>
+            <flux:button variant="subtle" size="sm" icon="presentation-chart-line" wire:click="$set('showAnalyticsModal', true)">Analitik</flux:button>
+            @if($isAdminOrLeader)
+                <flux:button variant="subtle" size="sm" icon="trash" wire:click="$set('showTrashModal', true)" title="Trash" />
+            @endif
 
             <div class="relative" x-data="{ showBgSettings: false }" @click.outside="showBgSettings = false">
                 <button type="button" @click="showBgSettings = !showBgSettings" class="p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-md transition-colors" title="Background Settings">
@@ -977,6 +1304,81 @@ new #[Lazy] class extends Component {
             </div>
         </div>
     </x-slot:actions>
+
+    <x-slot:subbar>
+        <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm border-b border-zinc-200/70 dark:border-zinc-800/70 mb-1">
+            {{-- View Switcher --}}
+            <div class="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg">
+                @foreach([
+                    'kanban' => ['label' => 'Kanban', 'icon' => 'view-columns'],
+                    'table' => ['label' => 'Tabel', 'icon' => 'table-cells'],
+                    'calendar' => ['label' => 'Kalender', 'icon' => 'calendar-days'],
+                    'timeline' => ['label' => 'Timeline', 'icon' => 'bars-3-bottom-left'],
+                ] as $vKey => $vInfo)
+                    <button type="button"
+                            wire:click="setViewMode('{{ $vKey }}')"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer {{ $viewMode === $vKey ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200' }}">
+                        <flux:icon :name="$vInfo['icon']" class="w-3.5 h-3.5" />
+                        <span class="hidden sm:inline">{{ $vInfo['label'] }}</span>
+                    </button>
+                @endforeach
+            </div>
+
+            {{-- Multi-Filter Bar --}}
+            <div class="flex flex-wrap items-center gap-1.5">
+                <select wire:model.live="filterAssignee" class="h-7 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-700 dark:text-zinc-200">
+                    <option value="">Semua Assignee</option>
+                    <option value="me">Tugas Saya</option>
+                    @foreach($workspace->users as $wMember)
+                        <option value="{{ $wMember->id }}">{{ $wMember->name }}</option>
+                    @endforeach
+                </select>
+
+                <select wire:model.live="filterPriority" class="h-7 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-700 dark:text-zinc-200">
+                    <option value="">Semua Prioritas</option>
+                    <option value="critical">Critical</option>
+                    <option value="high">High</option>
+                    <option value="normal">Normal</option>
+                    <option value="low">Low</option>
+                </select>
+
+                @if(!empty($availableLabels))
+                <select wire:model.live="filterLabel" class="h-7 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-700 dark:text-zinc-200">
+                    <option value="">Semua Label</option>
+                    @foreach($availableLabels as $lbl)
+                        <option value="{{ $lbl['id'] }}">{{ $lbl['name'] }}</option>
+                    @endforeach
+                </select>
+                @endif
+
+                <select wire:model.live="filterDue" class="h-7 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-700 dark:text-zinc-200">
+                    <option value="">Semua Deadline</option>
+                    <option value="overdue">Terlambat</option>
+                    <option value="today">Hari Ini</option>
+                    <option value="week">7 Hari ke Depan</option>
+                    <option value="none">Tanpa Deadline</option>
+                </select>
+
+                @if($search !== '' || $filterAssignee !== '' || $filterPriority !== '' || $filterLabel !== '' || $filterDue !== '')
+                    <button type="button" wire:click="resetFilters" class="h-7 px-2 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-900/20 transition-colors cursor-pointer">
+                        Reset
+                    </button>
+                @endif
+            </div>
+        </div>
+    </x-slot:subbar>
+
+    <x-slot:table_layout>
+        @include('livewire.workspace.partials.board-table-view')
+    </x-slot:table_layout>
+
+    <x-slot:calendar_layout>
+        @include('livewire.workspace.partials.board-calendar-view')
+    </x-slot:calendar_layout>
+
+    <x-slot:timeline_layout>
+        @include('livewire.workspace.partials.board-timeline-view')
+    </x-slot:timeline_layout>
 
     <x-slot:kanban_layout>
         {{-- 
@@ -1291,6 +1693,16 @@ new #[Lazy] class extends Component {
                 </div>
                 <flux:switch wire:model="editingColumnIsHidden" />
             </div>
+
+            @if(!$isGroupCol)
+            <div class="mt-3 flex items-center justify-between gap-4 p-3 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900">
+                <div>
+                    <h3 class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">WIP Limit (Opsional)</h3>
+                    <p class="text-xs text-zinc-500 mt-0.5">Batas maksimal task di kolom ini untuk mencegah bottleneck.</p>
+                </div>
+                <input type="number" wire:model="editingColumnWipLimit" min="1" placeholder="∞" class="w-20 h-9 text-sm text-center rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100" />
+            </div>
+            @endif
             
             <div class="flex justify-end gap-2 mt-4">
                 <flux:button type="button" @click="$flux.modal('edit-column').close()" variant="ghost">Batal</flux:button>
@@ -1573,6 +1985,9 @@ new #[Lazy] class extends Component {
         onCancel="showWorkspaceEditor = false; $wire.set('showInfoModal', true);"
         showVariable="showWorkspaceEditor"
     />
+
+    @include('livewire.workspace.partials.board-analytics-modal')
+    @include('livewire.workspace.partials.board-trash-modal')
 </div>
 
 

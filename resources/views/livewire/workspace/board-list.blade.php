@@ -153,6 +153,14 @@
                 <x-image-cropper id="workspace-cropper" wire:model="cover_image" accept="image/*" label="Cover Image (Opsional)" reset-event="reset-cropper" />
                 <flux:input wire:model="newWorkspaceName" label="Nama Workspace" placeholder="cth. Marketing Q4, Produksi Video" required />
                 <flux:textarea wire:model="newWorkspaceDescription" label="Deskripsi (Opsional)" rows="3" placeholder="Workspace ini untuk apa?" />
+                <div>
+                    <flux:select wire:model="newWorkspaceTemplate" label="Template Kolom Awal">
+                        <flux:select.option value="standard">Kanban Standar (Backlog, To Do, In Progress, Review, Done)</flux:select.option>
+                        <flux:select.option value="content">Produksi Konten (Ide, Shooting, Editing, Review, Published)</flux:select.option>
+                        <flux:select.option value="sprint">Software Sprint (Backlog, Ready, In Progress, Code Review, Done)</flux:select.option>
+                        <flux:select.option value="empty">Kosong (Buat kolom sendiri nanti)</flux:select.option>
+                    </flux:select>
+                </div>
                 <div class="flex gap-3 justify-end pt-1">
                     <flux:button type="button" variant="ghost" wire:click="$set('showCreateModal', false)">Batal</flux:button>
                     <flux:button type="submit" variant="primary" icon="plus">

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\MediaController;
+use App\Livewire\Dashboard;
 use App\Livewire\Workspace\BoardList;
 use App\Models\Setting;
 use App\Services\BackupService;
@@ -63,7 +64,7 @@ Route::get('/robots.txt', function () {
 });
 
 Route::middleware(['auth'])->group(function () {
-    Route::get('/dashboard', fn () => redirect()->route('workspaces.index'))->name('dashboard');
+    Route::get('/dashboard', Dashboard::class)->name('dashboard');
 
     Route::get('/workspaces', BoardList::class)->name('workspaces.index');
     Volt::route('/workspaces/{workspace}', 'workspace.board-kanban')->name('workspaces.show');

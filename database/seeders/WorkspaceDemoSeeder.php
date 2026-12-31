@@ -19,11 +19,11 @@ class WorkspaceDemoSeeder extends Seeder
     public function run(): void
     {
         $labels = [
-            ['name' => 'Prioritas', 'color' => 'red'],
-            ['name' => 'Konten', 'color' => 'blue'],
-            ['name' => 'Desain', 'color' => 'purple'],
-            ['name' => 'Campaign', 'color' => 'amber'],
-            ['name' => 'Review', 'color' => 'emerald'],
+            ['name' => 'Prioritas', 'color' => '#ef4444'],
+            ['name' => 'Konten', 'color' => '#3b82f6'],
+            ['name' => 'Desain', 'color' => '#a855f7'],
+            ['name' => 'Campaign', 'color' => '#f59e0b'],
+            ['name' => 'Review', 'color' => '#10b981'],
         ];
 
         $labelModels = [];
@@ -129,7 +129,7 @@ class WorkspaceDemoSeeder extends Seeder
                 'description' => '<p>Video detail unboxing produk terbaru untuk channel YouTube official.</p>',
                 'platform' => 'YouTube',
                 'budget' => 'Rp 1.000.000',
-                'priority' => 'medium',
+                'priority' => 'normal',
                 'due_date' => now()->addDays(3),
                 'labels' => ['Konten'],
                 'subtasks' => [
@@ -174,7 +174,7 @@ class WorkspaceDemoSeeder extends Seeder
                 'description' => '<p>Publikasi video kolaborasi ke berbagai platform sosial media official.</p>',
                 'platform' => 'Multi-Platform',
                 'budget' => 'Rp 5.000.000',
-                'priority' => 'medium',
+                'priority' => 'normal',
                 'due_date' => now()->subDay(),
                 'completed_at' => now(),
                 'labels' => ['Konten', 'Campaign'],

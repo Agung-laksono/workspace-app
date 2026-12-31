@@ -111,10 +111,14 @@ function registerAppAlpineComponents() {
 
         init() {
             this.$watch('value', (val) => {
-                if (!this.isUpdating && this._activeEditorInstance) {
-                    const current = this._activeEditorInstance.getContent();
-                    if (current !== (val || '')) {
-                        this._activeEditorInstance.setContent(val || '');
+                if (!this.isUpdating) {
+                    if (this._activeEditorInstance) {
+                        const current = this._activeEditorInstance.getContent();
+                        if (current !== (val || '')) {
+                            this._activeEditorInstance.setContent(val || '');
+                        }
+                    } else if (this.$refs.textarea) {
+                        this.$refs.textarea.value = val || '';
                     }
                 }
             });
@@ -167,11 +171,12 @@ function registerAppAlpineComponents() {
                     if (w > 50 && !self._isEditorInitialized && !self._isInitializing) {
                         self._isInitializing = true;
                         self._doInit();
-                    } else if (w === 0 && self._isEditorInitialized) {
+                    } else if (w === 0 && (self._isEditorInitialized || self._isInitializing)) {
                         self._isEditorInitialized = false;
                         self._isInitializing = false;
+                        self.editorLoading = false;
                         if (self._activeEditorInstance && window.tinymce) {
-                            window.tinymce.remove(self._activeEditorInstance);
+                            try { window.tinymce.remove(self._activeEditorInstance); } catch (e) {}
                         }
                         self._activeEditorInstance = null;
                     } else if (w > 50 && self._isEditorInitialized && self._activeEditorInstance) {
@@ -190,101 +195,119 @@ function registerAppAlpineComponents() {
                 return;
             }
             this.editorLoading = true;
-            let aux = document.getElementById('tinymce-aux-container');
+
+            const modalAux = this.$el.closest('[data-rich-editor-modal]')?.querySelector(':scope > .tinymce-aux-host');
+            let aux = modalAux;
             if (!aux) {
-                aux = document.createElement('div');
-                aux.id = 'tinymce-aux-container';
-                document.body.appendChild(aux);
+                const wireSafeHost = this.$el.closest('[wire\\:ignore]') || this.$el;
+                aux = wireSafeHost.querySelector(':scope > .tinymce-aux-host');
+                if (!aux) {
+                    aux = document.createElement('div');
+                    aux.className = 'tinymce-aux-host';
+                    wireSafeHost.appendChild(aux);
+                }
             }
 
             this.loadTinyMCE((loaded) => {
-                if (!loaded || !window.tinymce || !this.$refs.textarea) {
+                if (!loaded || !window.tinymce || !this.$refs.textarea || !this.$el.isConnected || this.$el.offsetWidth <= 50) {
                     this.editorLoading = false;
                     this._isInitializing = false;
                     return;
                 }
 
                 if (this._activeEditorInstance) {
-                    window.tinymce.remove(this._activeEditorInstance);
+                    try { window.tinymce.remove(this._activeEditorInstance); } catch (e) {}
                     this._activeEditorInstance = null;
+                }
+
+                if (this.$refs.textarea.id) {
+                    const existing = window.tinymce.get(this.$refs.textarea.id);
+                    if (existing) {
+                        try { window.tinymce.remove(existing); } catch (e) {}
+                    }
                 }
 
                 const isDark = document.documentElement.classList.contains('dark');
                 const isFullHeight = String(this.height).trim() === '100%';
                 const self = this;
 
-                window.tinymce.init({
-                    target: this.$refs.textarea,
-                    base_url: '/vendor/tinymce',
-                    suffix: '.min',
-                    ui_container: aux,
-                    license_key: 'gpl',
-                    ...(isFullHeight
-                        ? { height: '100%', resize: false }
-                        : { min_height: parseInt(this.height, 10) || 300, max_height: 800, autoresize_bottom_margin: 20 }),
-                    menubar: false,
-                    promotion: false,
-                    branding: false,
-                    skin: isDark ? 'oxide-dark' : 'oxide',
-                    content_css: isDark ? 'dark' : 'default',
-                    plugins: isFullHeight ? 'lists link table code image' : 'lists link table code image autoresize',
-                    toolbar_mode: 'wrap',
-                    toolbar: 'undo redo | blocks | bold italic underline strikethrough | forecolor backcolor | alignleft aligncenter alignright | bullist numlist | blockquote table | link image medialibrary | code',
-                    table_toolbar: 'tableprops tabledelete | tableinsertrowbefore tableinsertrowafter tabledeleterow | tableinsertcolbefore tableinsertcolafter tabledeletecol',
-                    automatic_uploads: true,
-                    images_upload_handler: (blobInfo) => new Promise((resolve, reject) => {
-                        const formData = new FormData();
-                        formData.append('image', blobInfo.blob(), blobInfo.filename());
-                        formData.append('_token', document.querySelector('meta[name=csrf-token]')?.content || '');
-                        fetch(self.uploadUrl, { method: 'POST', body: formData })
-                            .then((r) => {
-                                if (!r.ok) throw new Error('HTTP ' + r.status);
-                                return r.json();
-                            })
-                            .then((data) => {
-                                if (!data?.location) throw new Error('Invalid response');
-                                resolve(data.location);
-                            })
-                            .catch(() => reject('Upload gagal.'));
-                    }),
-                    setup: (editor) => {
-                        editor.ui.registry.addButton('medialibrary', {
-                            icon: 'gallery',
-                            tooltip: 'Buka Media Library',
-                            onAction: () => {
-                                self._activeEditorInstance = editor;
-                                self._mediaCallback = null;
-                                self.openMediaLibrary();
-                            }
-                        });
+                try {
+                    window.tinymce.init({
+                        target: this.$refs.textarea,
+                        base_url: '/vendor/tinymce',
+                        suffix: '.min',
+                        ui_container: aux,
+                        license_key: 'gpl',
+                        ...(isFullHeight
+                            ? { height: '100%', resize: false }
+                            : { min_height: parseInt(this.height, 10) || 300, max_height: 800, autoresize_bottom_margin: 20 }),
+                        menubar: false,
+                        promotion: false,
+                        branding: false,
+                        skin: isDark ? 'oxide-dark' : 'oxide',
+                        content_css: isDark ? 'dark' : 'default',
+                        plugins: isFullHeight ? 'lists link table code image' : 'lists link table code image autoresize',
+                        toolbar_mode: 'wrap',
+                        toolbar: 'undo redo | blocks | bold italic underline strikethrough | forecolor backcolor | alignleft aligncenter alignright | bullist numlist | blockquote table | link image medialibrary | code',
+                        table_toolbar: 'tableprops tabledelete | tableinsertrowbefore tableinsertrowafter tabledeleterow | tableinsertcolbefore tableinsertcolafter tabledeletecol',
+                        automatic_uploads: true,
+                        images_upload_handler: (blobInfo) => new Promise((resolve, reject) => {
+                            const formData = new FormData();
+                            formData.append('image', blobInfo.blob(), blobInfo.filename());
+                            formData.append('_token', document.querySelector('meta[name=csrf-token]')?.content || '');
+                            fetch(self.uploadUrl, { method: 'POST', body: formData })
+                                .then((r) => {
+                                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                                    return r.json();
+                                })
+                                .then((data) => {
+                                    if (!data?.location) throw new Error('Invalid response');
+                                    resolve(data.location);
+                                })
+                                .catch(() => reject('Upload gagal.'));
+                        }),
+                        setup: (editor) => {
+                            editor.ui.registry.addButton('medialibrary', {
+                                icon: 'gallery',
+                                tooltip: 'Buka Media Library',
+                                onAction: () => {
+                                    self._activeEditorInstance = editor;
+                                    self._mediaCallback = null;
+                                    self.openMediaLibrary();
+                                }
+                            });
 
-                        editor.on('init', () => {
-                            self._isEditorInitialized = true;
-                            self._isInitializing = false;
-                            self._activeEditorInstance = editor;
-                            editor.setContent(self.value || '');
-                            self.editorLoading = false;
-                            requestAnimationFrame(() => {
+                            editor.on('init', () => {
+                                self._isEditorInitialized = true;
+                                self._isInitializing = false;
+                                self._activeEditorInstance = editor;
+                                editor.setContent(self.value || '');
+                                self.editorLoading = false;
                                 requestAnimationFrame(() => {
-                                    editor.fire('ResizeWindow');
+                                    requestAnimationFrame(() => {
+                                        editor.fire('ResizeWindow');
+                                    });
                                 });
                             });
-                        });
 
-                        editor.on('change keyup paste undo redo', () => {
-                            self.isUpdating = true;
-                            self.value = editor.getContent();
-                            setTimeout(() => { self.isUpdating = false; }, 100);
-                        });
+                            editor.on('change keyup paste undo redo', () => {
+                                self.isUpdating = true;
+                                self.value = editor.getContent();
+                                setTimeout(() => { self.isUpdating = false; }, 100);
+                            });
 
-                        editor.on('focus', () => {
-                            self._activeEditorInstance = editor;
-                        });
-                    }
-                }).catch(() => {
+                            editor.on('focus', () => {
+                                self._activeEditorInstance = editor;
+                            });
+                        }
+                    }).catch(() => {
+                        self.editorLoading = false;
+                        self._isInitializing = false;
+                    });
+                } catch (err) {
                     self.editorLoading = false;
                     self._isInitializing = false;
-                });
+                }
             });
         },
 

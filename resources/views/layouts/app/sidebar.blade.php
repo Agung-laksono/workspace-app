@@ -74,6 +74,14 @@
                     Menu Utama
                 </div>
                 <flux:sidebar.item
+                    icon="home"
+                    :href="route('dashboard')"
+                    :current="request()->routeIs('dashboard')"
+                    wire:navigate
+                >
+                    Dashboard PM
+                </flux:sidebar.item>
+                <flux:sidebar.item
                     icon="briefcase"
                     :href="route('workspaces.index')"
                     :current="request()->routeIs('workspaces.*')"

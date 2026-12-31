@@ -4,10 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Task extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
         'title',
@@ -17,6 +18,7 @@ class Task extends Model
         'position',
         'platform',
         'budget',
+        'estimated_minutes',
         'cover_image_path',
         'priority',
         'start_date',
@@ -26,11 +28,39 @@ class Task extends Model
     ];
 
     protected $casts = [
+        'estimated_minutes' => 'integer',
         'start_date' => 'date',
         'due_date' => 'date',
         'completed_at' => 'datetime',
         'last_significant_update_at' => 'datetime',
     ];
+
+    public static function normalizePriority(?string $priority): string
+    {
+        return match ($priority) {
+            'critical', 'high', 'normal', 'low' => $priority,
+            'medium', null, '' => 'normal',
+            default => 'normal',
+        };
+    }
+
+    public function recalculateLinkedKeyResults(): void
+    {
+        $this->load('keyResults.objective');
+        foreach ($this->keyResults as $kr) {
+            $kr->recalculate();
+            $kr->objective?->syncAutoStatus();
+        }
+    }
+
+    public function isDone(): bool
+    {
+        if ($this->completed_at !== null) {
+            return true;
+        }
+
+        return ($this->workspaceColumn?->type ?? null) === 'done';
+    }
 
     public function labels()
     {
