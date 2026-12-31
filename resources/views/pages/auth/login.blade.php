@@ -16,35 +16,25 @@
         }
     </style>
     <div class="flex flex-col gap-6 page-enter" x-data="{ isSubmitting: false }" :class="{ 'page-exit': isSubmitting }">
-        <x-auth-header :title="__('Log in to your account')" :description="__('Pilih akun dan masukkan password untuk masuk')" />
+        <x-auth-header :title="__('Log in to your account')" :description="__('Masukkan email atau username dan password untuk masuk')" />
 
         <x-auth-session-status class="text-center" :status="session('status')" />
 
         <x-passkey-verify />
 
-        @php
-            $loginUsers = \App\Models\User::with('roles')->orderBy('name')->get(['id', 'name', 'username', 'email']);
-        @endphp
-
         <form method="POST" action="{{ route('login.store') }}" class="flex flex-col gap-6" @submit="isSubmitting = true">
             @csrf
 
-            <flux:select
+            <flux:input
                 name="email"
-                :label="__('Pilih Akun')"
+                :label="__('Email atau Username')"
+                :value="old('email')"
+                type="text"
                 required
                 autofocus
-            >
-                <option value="" disabled {{ old('email') ? '' : 'selected' }}>-- Pilih akun pengguna --</option>
-                @foreach($loginUsers as $loginUser)
-                    @php
-                        $roleNames = $loginUser->roles->pluck('name')->implode(', ');
-                    @endphp
-                    <option value="{{ $loginUser->email }}" {{ old('email') === $loginUser->email ? 'selected' : '' }}>
-                        {{ $loginUser->name }}{{ $roleNames ? " ({$roleNames})" : '' }} — {{ $loginUser->email }}
-                    </option>
-                @endforeach
-            </flux:select>
+                autocomplete="username"
+                placeholder="email@example.com"
+            />
 
             <div class="relative">
                 <flux:input
