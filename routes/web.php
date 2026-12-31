@@ -108,6 +108,7 @@ Route::middleware(['auth'])->group(function () {
 
     Route::middleware(['role:Super Admin'])->group(function () {
         Volt::route('/settings/backup', 'settings.backup')->name('settings.backup');
+        Volt::route('/settings/update', 'settings.update')->name('settings.update');
         Route::get('/settings/backup/download/{filename}', function (string $filename, BackupService $backupService) {
             abort_unless(auth()->user()?->hasRole('Super Admin'), 403);
             $path = $backupService->resolveBackupPath($filename);

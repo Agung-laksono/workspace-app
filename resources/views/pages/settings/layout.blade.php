@@ -58,6 +58,11 @@
                     <flux:icon.archive-box class="w-4 h-4 shrink-0" />
                     <span>{{ __('Backup & Restore') }}</span>
                 </a>
+                <a href="{{ route('settings.update') }}" wire:navigate
+                   class="inline-flex items-center gap-2 px-3 py-2.5 text-xs sm:text-sm font-medium whitespace-nowrap border-b-2 -mb-px transition-colors {{ request()->routeIs('settings.update') ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400' : 'border-transparent text-zinc-500 hover:text-zinc-900 hover:border-zinc-300 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:border-zinc-700' }}">
+                    <flux:icon.cloud-arrow-down class="w-4 h-4 shrink-0" />
+                    <span>{{ __('Update Aplikasi') }}</span>
+                </a>
             @endrole
         </nav>
     </div>
