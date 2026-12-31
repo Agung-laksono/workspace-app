@@ -12,6 +12,7 @@
      x-data="{ 
         showHeader: localStorage.getItem('kanban-{{ $componentId }}-header-user-{{ auth()->id() }}') !== 'false',
         isSidebarDesktop: document.body?.dataset?.layoutMode === 'sidebar' && window.innerWidth >= 1024,
+        isCompactViewport: window.innerWidth < 1180,
         transparent: true,
         activeId: null,
         processingId: null,
@@ -50,6 +51,8 @@
         syncViewport() {
             if (!this.$el || !this.$el.isConnected) return;
             this.isSidebarDesktop = document.body?.dataset?.layoutMode === 'sidebar' && window.innerWidth >= 1024;
+            const hostW = this.$refs.kanbanHeaderControls?.clientWidth || this.$el.clientWidth || window.innerWidth;
+            this.isCompactViewport = hostW < 1180;
             const elStyle = getComputedStyle(this.$el);
             const parentStyle = this.$el.parentElement ? getComputedStyle(this.$el.parentElement) : null;
             const isKanbanVisible = elStyle.display !== 'none'
@@ -130,7 +133,11 @@
                 this._kanbanViewportObserver = observer;
             }
             if ($refs.kanbanHeaderControls) {
-                const ro = new ResizeObserver(() => window.updateHeaderToolbarSpace?.());
+                const ro = new ResizeObserver((entries) => {
+                    const w = entries[0]?.contentRect?.width;
+                    if (w > 0) this.isCompactViewport = w < 1180;
+                    window.updateHeaderToolbarSpace?.();
+                });
                 ro.observe($refs.kanbanHeaderControls);
                 this._kanbanToolbarResizeObserver = ro;
             }
@@ -306,7 +313,7 @@
                 this.searchFocused = false;
                 clearTimeout(this.blurTimer);
                 this.blurTimer = setTimeout(() => {
-                    if (isSidebarDesktop && !this.searchValue.trim()) {
+                    if ((isSidebarDesktop || isCompactViewport) && !this.searchValue.trim()) {
                         this.searchOpen = false;
                         this.$nextTick(() => window.updateHeaderToolbarSpace?.());
                     }
@@ -320,7 +327,7 @@
                 if (typeof $wire !== 'undefined') {
                     $wire.set('{{ $searchModel }}', '');
                 }
-                if (this.isSidebarDesktop) {
+                if ((this.isSidebarDesktop || this.isCompactViewport) && !this.searchFocused) {
                     this.searchOpen = false;
                 } else if (input) {
                     input.focus();
@@ -329,56 +336,58 @@
             }
          }"
          x-init="initSearch()"
-         class="absolute top-0 left-0 right-0 z-[60] flex items-center justify-between gap-1.5 sm:gap-3 lg:gap-4 bg-white dark:bg-zinc-900 px-2 py-1 sm:px-3 sm:py-0 sm:h-12 lg:px-5 border-b border-zinc-200 dark:border-zinc-800 rounded-none shadow-none"
+         class="absolute top-0 left-0 right-0 z-[60] flex items-center justify-between gap-1.5 sm:gap-2.5 lg:gap-4 bg-white dark:bg-zinc-900 px-2 py-1 sm:px-3 sm:py-0 h-12 lg:px-5 border-b border-zinc-200 dark:border-zinc-800 rounded-none shadow-none"
          :style="isSidebarDesktop ? { right: 'var(--header-right-offset, 96px)', maxWidth: 'var(--header-toolbar-max-width, calc(100vw - 380px))' } : {}"
          x-show="showHeader || isSidebarDesktop"
          x-transition>
         
-        <div class="flex flex-1 in-data-[layout-mode=sidebar]:lg:flex-none items-center gap-2 sm:gap-3 lg:gap-4 min-w-0">
+        <div class="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 min-w-0"
+             :class="searchFocused ? 'flex-1' : 'flex-1 in-data-[layout-mode=sidebar]:lg:flex-none'">
             @if(isset($leading))
                 <div class="flex items-center shrink-0">
                     {{ $leading }}
                 </div>
             @endif
             @if($title)
-            <div class="hidden md:flex in-data-[layout-mode=sidebar]:lg:hidden flex-col shrink-0 pl-1">
-                <div class="text-sm font-bold text-zinc-800 dark:text-zinc-100 leading-none">{{ $title }}</div>
+            <div class="flex-col shrink-0 pl-1 min-w-0 max-w-[140px] xl:max-w-[180px]"
+                 :class="(searchFocused || (isCompactViewport && (searchOpen || searchValue))) ? 'hidden' : 'hidden md:flex in-data-[layout-mode=sidebar]:lg:hidden'">
+                <div class="text-sm font-bold text-zinc-800 dark:text-zinc-100 leading-none truncate">{{ $title }}</div>
                 @if($subtitle)
-                <div class="text-[10px] font-medium text-zinc-500 mt-1 leading-none flex items-center gap-1">
-                    <span>{{ $subtitle }}</span>
+                <div class="text-[10px] font-medium text-zinc-500 mt-1 leading-none flex items-center gap-1 truncate">
+                    <span class="truncate">{{ $subtitle }}</span>
                     {{ $subtitleSuffix ?? '' }}
                 </div>
                 @endif
             </div>
             @endif
 
-            {{-- Compact Search Icon Trigger (Hanya Mode Sidebar Desktop saat tidak aktif & kosong) --}}
+            {{-- Compact Search Icon Trigger (Mode Sidebar Desktop DAN Viewport < 1180px saat tidak aktif & kosong) --}}
             <button type="button"
-                    x-show="isSidebarDesktop && !searchOpen && !searchValue"
+                    x-show="(isSidebarDesktop || isCompactViewport) && !searchOpen && !searchValue"
                     x-cloak
                     @click="openSearch()"
                     title="{{ $searchPlaceholder }}"
                     aria-label="{{ $searchPlaceholder }}"
-                    class="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg border border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 dark:bg-zinc-800/80 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700/80 hover:text-zinc-900 dark:hover:text-white transition-colors shrink-0">
+                    class="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 dark:bg-zinc-800/80 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700/80 hover:text-zinc-900 dark:hover:text-white transition-colors shrink-0 cursor-pointer">
                 <flux:icon.magnifying-glass class="w-4 h-4" />
             </button>
 
             {{-- Expanded Search Input --}}
             <div x-ref="searchBox"
-                 x-show="!isSidebarDesktop || searchOpen || searchValue"
-                 class="relative flex-1 min-w-0 transition-all duration-300 ease-out in-data-[layout-mode=sidebar]:lg:flex-none in-data-[layout-mode=sidebar]:lg:w-44 in-data-[layout-mode=sidebar]:xl:w-56"
-                 :class="isSidebarDesktop ? '' : (searchFocused ? 'max-w-full' : 'max-w-md')">
+                 x-show="(!isSidebarDesktop && !isCompactViewport) || searchOpen || searchValue"
+                 class="relative min-w-0 overflow-hidden transition-all duration-300 ease-out"
+                 :class="isCompactViewport ? (searchFocused ? 'flex-1 w-full max-w-full' : 'w-28 sm:w-44 shrink-0') : 'w-44 xl:w-52 shrink-0'">
                 <flux:input 
-                    x-on:focus="clearTimeout(blurTimer); searchFocused = !isSidebarDesktop && window.innerWidth < 1098; searchOpen = true" 
+                    x-on:focus="clearTimeout(blurTimer); searchFocused = isCompactViewport; searchOpen = true" 
                     x-on:blur="handleBlur()"
                     x-on:input="searchValue = $event.target.value"
                     x-on:keydown.escape="$event.target.blur()"
                     wire:model.live.debounce.300ms="{{ $searchModel }}" 
                     icon="magnifying-glass" 
                     placeholder="{{ $searchPlaceholder }}"
-                    class="[&_input]:h-8 [&_input]:text-xs [&_input]:pr-8" />
+                    class="w-full [&_input]:w-full [&_input]:min-w-0 [&_input]:h-8 [&_input]:text-xs [&_input]:pr-8" />
                 <button type="button"
-                        x-show="searchValue.length > 0 || (isSidebarDesktop && searchOpen)"
+                        x-show="searchValue.length > 0 || ((isSidebarDesktop || isCompactViewport) && searchOpen)"
                         x-cloak
                         @mousedown.prevent
                         @click="clearSearch()"
@@ -388,6 +397,12 @@
                     <flux:icon.x-mark class="w-3.5 h-3.5" />
                 </button>
             </div>
+
+            @if(isset($search_actions))
+                <div class="items-center gap-1.5 shrink-0" :class="(searchFocused && isCompactViewport) ? 'hidden' : 'flex'">
+                    {{ $search_actions }}
+                </div>
+            @endif
         </div>
 
         <div data-docked-actions class="flex items-center shrink-0 transition-all duration-500 ease-out origin-right max-sm:[&_.flex.border]:h-8 max-sm:[&_.flex.border]:items-center max-sm:[&_button]:h-8 max-sm:[&_button]:!py-0 max-sm:[&_button]:!px-2 max-sm:[&_button]:!text-[9px] max-sm:[&_button_svg]:!w-3.5 max-sm:[&_button_svg]:!h-3.5 max-sm:[&_a]:!h-8 max-sm:[&_a]:!py-0 max-sm:[&_a]:!px-2 max-sm:[&_a]:!text-[9px] max-sm:[&_a_svg]:!w-3.5 max-sm:[&_a_svg]:!h-3.5 gap-1 sm:gap-2 in-data-[layout-mode=sidebar]:lg:gap-1.5"

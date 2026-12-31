@@ -28,7 +28,7 @@
 
         <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
             {{-- My Tasks Cross-Workspace --}}
-            <div class="xl:col-span-2 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden">
+            <div class="{{ $canSeePortfolio ? 'xl:col-span-2' : 'xl:col-span-3' }} bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden">
                 <div class="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
                     <div>
                         <h2 class="text-base font-bold text-zinc-900 dark:text-white">Daftar Tugas Saya (Lintas Workspace)</h2>
@@ -75,7 +75,8 @@
                 </div>
             </div>
 
-            {{-- Portfolio Health --}}
+            {{-- Portfolio Health (Leader/Admin/Manager/Observer only) --}}
+            @if($canSeePortfolio)
             <div class="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden">
                 <div class="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
                     <h2 class="text-base font-bold text-zinc-900 dark:text-white">Kesehatan Portfolio</h2>
@@ -112,6 +113,7 @@
                     @endforelse
                 </div>
             </div>
+            @endif
         </div>
 
         {{-- Team Workload (Managers / Leaders / Admins) --}}

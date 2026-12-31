@@ -85,8 +85,8 @@
                         <input x-ref="editInput" type="text" x-model="editTitle" @keydown.enter="saveRename()" @keydown.escape="editing = false; editTitle = originalTitle" @blur="saveRename()" class="w-full text-[14px] bg-white dark:bg-zinc-800 border-zinc-300 dark:border-zinc-600 rounded-md shadow-sm focus:border-indigo-500 focus:ring-indigo-500 py-0.5 px-2 outline-none dark:text-white">
                     </div>
                     <div class="opacity-100 lg:opacity-0 group-hover/row:opacity-100 transition-opacity shrink-0 ml-2 flex items-center gap-1">
-                        {{-- Subtask Assignee & Due Date quick badges/pickers --}}
-                        @if($isOwner ?? false)
+                        {{-- Subtask Assignee & Due Date quick badges/pickers (Leader/Admin only) --}}
+                        @if($isAdminOrLeader ?? false)
                             <div class="hidden sm:flex items-center gap-1" @click.stop>
                                 <flux:dropdown position="bottom end">
                                     <button type="button" title="Atur Penanggung Jawab Subtask" class="inline-flex items-center gap-1 h-6 px-1.5 rounded-lg text-[11px] text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 transition-colors">
@@ -208,7 +208,7 @@
                      }"
                 >
                     @if(isset($subtask['children']) && count($subtask['children']) > 0)
-                        @include('livewire.workspace.partials.subtask-item', ['subtasks' => $subtask['children'], 'level' => $level + 1, 'isOwner' => $isOwner ?? false, 'workspaceUsers' => $workspaceUsers ?? []])
+                        @include('livewire.workspace.partials.subtask-item', ['subtasks' => $subtask['children'], 'level' => $level + 1, 'isOwner' => $isOwner ?? false, 'isAdminOrLeader' => $isAdminOrLeader ?? false, 'workspaceUsers' => $workspaceUsers ?? []])
                     @endif
                     
                     @if(($isOwner ?? false) && $level < 5)

@@ -1,4 +1,5 @@
-<flux:modal wire:model="showAnalyticsModal" class="w-full md:max-w-4xl">
+<flux:modal name="board-analytics" wire:key="board-analytics-modal" wire:model.live="showAnalyticsModal" class="w-full md:max-w-4xl">
+    @if($isAdminOrLeader && $showAnalyticsModal)
     @php
         $analytics = $this->workspaceAnalytics;
     @endphp
@@ -89,4 +90,5 @@
         </div>
         @endif
     </div>
+    @endif
 </flux:modal>

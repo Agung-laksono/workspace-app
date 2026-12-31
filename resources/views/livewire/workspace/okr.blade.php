@@ -48,6 +48,7 @@ new class extends Component {
             || in_array($role, ['admin', 'leader'], true)
             || $user->hasRole(['Manager', 'Super Admin'])
         );
+        abort_unless($this->isAdminOrLeader || in_array($role, ['pengawas', 'member'], true), 403);
     }
 
     private function ensureAdminOrLeader(): void
@@ -414,6 +415,7 @@ new class extends Component {
         @endif
     </div>
 
+    @if($this->isAdminOrLeader)
     {{-- Objective Modal --}}
     <flux:modal wire:model="showObjectiveForm" class="max-w-lg w-full">
         <div class="p-6">
@@ -479,4 +481,5 @@ new class extends Component {
             </form>
         </div>
     </flux:modal>
+    @endif
 </div>

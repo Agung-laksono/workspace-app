@@ -1,4 +1,5 @@
-<flux:modal wire:model="showTrashModal" class="w-full max-w-2xl">
+<flux:modal name="board-trash" wire:key="board-trash-modal" wire:model.live="showTrashModal" class="w-full max-w-2xl">
+    @if($isAdminOrLeader && $showTrashModal)
     <div class="p-4 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto custom-scrollbar">
         <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
             <div>
@@ -35,4 +36,5 @@
             </div>
         @endif
     </div>
+    @endif
 </flux:modal>

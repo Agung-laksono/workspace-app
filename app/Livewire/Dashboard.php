@@ -46,6 +46,16 @@ class Dashboard extends Component
             return in_array($role, ['admin', 'leader'], true);
         })->pluck('id')->all();
 
+        $observerWorkspaceIds = $workspaces->filter(function ($ws) use ($user, $managedWorkspaceIds) {
+            if (in_array($ws->id, $managedWorkspaceIds, true)) {
+                return false;
+            }
+
+            return $ws->users->firstWhere('id', $user->id)?->pivot?->role === 'pengawas';
+        })->pluck('id')->all();
+
+        $portfolioWorkspaceIds = array_values(array_unique(array_merge($managedWorkspaceIds, $observerWorkspaceIds)));
+
         // My Tasks across accessible active workspaces
         $myTasks = collect();
         if (! empty($workspaceIds)) {
@@ -81,42 +91,54 @@ class Dashboard extends Component
             default => $myTasks,
         };
 
-        // Portfolio Health per workspace
-        $allWorkspaceTasks = empty($workspaceIds)
+        // Portfolio Health (only for Leaders/Admins/Managers/Observers)
+        $allWorkspaceTasks = empty($portfolioWorkspaceIds)
             ? collect()
             : Task::query()
-                ->with(['workspaceColumn:id,type', 'assignees:id,name'])
-                ->whereIn('workspace_id', $workspaceIds)
+                ->with(['workspaceColumn:id,type,is_hidden', 'assignees:id,name'])
+                ->whereIn('workspace_id', $portfolioWorkspaceIds)
+                ->whereHas('workspaceColumn', function ($q) use ($managedWorkspaceIds) {
+                    $q->where('type', '!=', 'arsip')
+                        ->where(function ($hiddenQ) use ($managedWorkspaceIds) {
+                            $hiddenQ->where('is_hidden', false);
+                            if (! empty($managedWorkspaceIds)) {
+                                $hiddenQ->orWhereIn('workspace_id', $managedWorkspaceIds);
+                            }
+                        });
+                })
                 ->get(['id', 'workspace_id', 'workspace_column_id', 'priority', 'due_date', 'completed_at']);
 
-        $portfolio = $workspaces->map(function ($ws) use ($allWorkspaceTasks, $today) {
-            $wsTasks = $allWorkspaceTasks->where('workspace_id', $ws->id);
-            $total = $wsTasks->count();
-            $done = $wsTasks->filter(fn ($t) => $t->completed_at !== null || ($t->workspaceColumn?->type === 'done'))->count();
-            $overdue = $wsTasks->filter(function ($t) use ($today) {
-                if ($t->completed_at !== null || in_array($t->workspaceColumn?->type, ['done', 'arsip'], true)) {
-                    return false;
-                }
+        $portfolio = $workspaces
+            ->whereIn('id', $portfolioWorkspaceIds)
+            ->map(function ($ws) use ($allWorkspaceTasks, $today) {
+                $wsTasks = $allWorkspaceTasks->where('workspace_id', $ws->id);
+                $total = $wsTasks->count();
+                $done = $wsTasks->filter(fn ($t) => $t->completed_at !== null || ($t->workspaceColumn?->type === 'done'))->count();
+                $overdue = $wsTasks->filter(function ($t) use ($today) {
+                    if ($t->completed_at !== null || in_array($t->workspaceColumn?->type, ['done', 'arsip'], true)) {
+                        return false;
+                    }
 
-                return $t->due_date && $t->due_date->lt($today);
-            })->count();
+                    return $t->due_date && $t->due_date->lt($today);
+                })->count();
 
-            $okrAvg = $ws->objectives->isNotEmpty()
-                ? round($ws->objectives->avg(fn ($o) => $o->progress), 1)
-                : 0.0;
+                $okrAvg = $ws->objectives->isNotEmpty()
+                    ? round($ws->objectives->avg(fn ($o) => $o->progress), 1)
+                    : 0.0;
 
-            return [
-                'id' => $ws->id,
-                'name' => $ws->name,
-                'total_tasks' => $total,
-                'done_tasks' => $done,
-                'completion_pct' => $total > 0 ? round(($done / $total) * 100) : 0,
-                'overdue_tasks' => $overdue,
-                'okr_avg' => $okrAvg,
-                'kpi_count' => $ws->kpis->where('is_active', true)->count(),
-                'members_count' => $ws->users->count(),
-            ];
-        });
+                return [
+                    'id' => $ws->id,
+                    'name' => $ws->name,
+                    'total_tasks' => $total,
+                    'done_tasks' => $done,
+                    'completion_pct' => $total > 0 ? round(($done / $total) * 100) : 0,
+                    'overdue_tasks' => $overdue,
+                    'okr_avg' => $okrAvg,
+                    'kpi_count' => $ws->kpis->where('is_active', true)->count(),
+                    'members_count' => $ws->users->count(),
+                ];
+            })
+            ->values();
 
         // Team Workload across managed workspaces
         $teamWorkload = collect();
@@ -164,6 +186,7 @@ class Dashboard extends Component
             'portfolio' => $portfolio,
             'teamWorkload' => $teamWorkload,
             'hasManagedWorkspaces' => ! empty($managedWorkspaceIds),
+            'canSeePortfolio' => ! empty($portfolioWorkspaceIds),
         ]);
     }
 }

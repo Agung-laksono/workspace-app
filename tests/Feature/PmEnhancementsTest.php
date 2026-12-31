@@ -287,8 +287,16 @@ class PmEnhancementsTest extends TestCase
         $board->call('resetFilters');
         $this->assertCount(2, $board->get('projects'));
 
-        // View switcher + Bulk move
-        $board->call('setViewMode', 'table')
+        // View switcher (including cycleViewMode) + Bulk move
+        $board->call('cycleViewMode')
+            ->assertSet('viewMode', 'table')
+            ->call('cycleViewMode')
+            ->assertSet('viewMode', 'calendar')
+            ->call('cycleViewMode')
+            ->assertSet('viewMode', 'timeline')
+            ->call('cycleViewMode')
+            ->assertSet('viewMode', 'kanban')
+            ->call('setViewMode', 'table')
             ->assertSet('viewMode', 'table')
             ->set('selectedTaskIds', [(string) $t1->id, (string) $t2->id])
             ->set('bulkTargetColumnId', (string) $colDone->id)
@@ -309,6 +317,25 @@ class PmEnhancementsTest extends TestCase
 
         // CSV Export succeeds
         $board->call('exportTasksCsv')->assertFileDownloaded();
+
+        // Analytics and Trash modals are mutually exclusive and Trash is leader-only
+        $board->call('openAnalyticsModal')
+            ->assertSet('showAnalyticsModal', true)
+            ->assertSet('showTrashModal', false)
+            ->assertSee('Ringkasan kecepatan penyelesaian, ketepatan waktu, dan beban tim.', false)
+            ->assertDontSee('Pulihkan tugas yang terhapus atau hapus secara permanen.', false);
+
+        $board->call('openTrashModal')
+            ->assertSet('showTrashModal', true)
+            ->assertSet('showAnalyticsModal', false)
+            ->assertSee('Pulihkan tugas yang terhapus atau hapus secara permanen.', false)
+            ->assertDontSee('Ringkasan kecepatan penyelesaian, ketepatan waktu, dan beban tim.', false);
+
+        $this->actingAs($member);
+        Livewire::withoutLazyLoading();
+        Volt::test('workspace.board-kanban', ['workspace' => $wsA])
+            ->call('openTrashModal')
+            ->assertSet('showTrashModal', false);
     }
 
     public function test_dashboard_shows_cross_workspace_my_tasks_portfolio_and_workload_and_reminder_skips_arsip(): void

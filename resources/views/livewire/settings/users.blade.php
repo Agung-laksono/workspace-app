@@ -4,9 +4,13 @@ use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
-use function Livewire\Volt\{state, on, usesPagination};
+use function Livewire\Volt\{state, on, usesPagination, mount};
 
 usesPagination(theme: 'tailwind');
+
+mount(function () {
+    abort_unless(auth()->user()?->can('users.view'), 403);
+});
 
 state([
     'search' => '',
@@ -34,6 +38,8 @@ $getAvailableRoles = function () {
 };
 
 $getUsers = function () {
+    abort_unless(auth()->user()?->can('users.view'), 403);
+
     return User::query()
         ->with('roles')
         ->when($this->search, function ($query) {
@@ -46,6 +52,7 @@ $getUsers = function () {
 };
 
 $loadMore = function () {
+    abort_unless(auth()->user()?->can('users.view'), 403);
     $this->perPage += 10;
 };
 

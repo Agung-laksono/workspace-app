@@ -133,12 +133,20 @@ new #[Lazy] class extends Component {
     {
         $query = $this->workspace->columns()->orderBy('position');
         if (!$this->isAdminOrLeader) {
-            $query->where('is_hidden', false);
+            $query->where('is_hidden', false)
+                ->where(function ($q) {
+                    $q->whereNull('parent_id')
+                        ->orWhereHas('parent', fn ($p) => $p->where('is_hidden', false));
+                });
         }
         $this->columns = $query->get()->toArray();
     }
 
     public function loadMembers() {
+        if (!$this->isAdminOrLeader) {
+            $this->workspace->load('users');
+            return;
+        }
         $this->workspace->load('users');
         $this->updatedSearchUserQuery();
     }
@@ -251,6 +259,14 @@ new #[Lazy] class extends Component {
         }
     }
 
+    public function cycleViewMode(): void
+    {
+        $modes = ['kanban', 'table', 'calendar', 'timeline'];
+        $currentIndex = array_search($this->viewMode, $modes, true);
+        $nextMode = $modes[($currentIndex === false ? 0 : $currentIndex + 1) % count($modes)];
+        $this->setViewMode($nextMode);
+    }
+
     public function prevCalendarMonth(): void
     {
         $dt = Carbon::create($this->calendarYear, $this->calendarMonth, 1)->subMonth();
@@ -352,7 +368,13 @@ new #[Lazy] class extends Component {
         }
 
         if (!$this->isAdminOrLeader) {
-            $query->whereHas('workspaceColumn', fn($q) => $q->where('is_hidden', false));
+            $query->whereHas('workspaceColumn', function ($q) {
+                $q->where('is_hidden', false)
+                    ->where(function ($p) {
+                        $p->whereNull('parent_id')
+                            ->orWhereHas('parent', fn ($pp) => $pp->where('is_hidden', false));
+                    });
+            });
         }
 
         // Non-admin/manager members only see tasks assigned to themselves
@@ -370,11 +392,13 @@ new #[Lazy] class extends Component {
             });
         }
 
-        if ($this->filterAssignee === 'me') {
-            $query->whereHas('assignees', fn ($q) => $q->where('user_id', auth()->id()));
-        } elseif ($this->filterAssignee !== '') {
-            $assigneeId = (int) $this->filterAssignee;
-            $query->whereHas('assignees', fn ($q) => $q->where('user_id', $assigneeId));
+        if ($this->isAdminOrLeader || $this->isObserver) {
+            if ($this->filterAssignee === 'me') {
+                $query->whereHas('assignees', fn ($q) => $q->where('user_id', auth()->id()));
+            } elseif ($this->filterAssignee !== '') {
+                $assigneeId = (int) $this->filterAssignee;
+                $query->whereHas('assignees', fn ($q) => $q->where('user_id', $assigneeId));
+            }
         }
 
         if ($this->filterPriority !== '') {
@@ -860,13 +884,13 @@ new #[Lazy] class extends Component {
         $oldType = $oldColumn['type'] ?? 'normal';
         $newType = $newColumn['type'] ?? 'normal';
 
-        // Members cannot move out of or reorder inside Backlog, Review, Done
-        if (in_array($oldType, ['backlog', 'review', 'done'])) {
+        // Members cannot move out of or reorder inside Backlog, Review, Done, or Arsip
+        if (in_array($oldType, ['backlog', 'review', 'done', 'arsip'], true)) {
             return false;
         }
 
-        // Members cannot move INTO Done
-        if ($newType === 'done' && (int)$project->workspace_column_id !== (int)$newStatusId) {
+        // Members cannot move INTO Backlog, Done, or Arsip
+        if (in_array($newType, ['backlog', 'done', 'arsip'], true) && (int)$project->workspace_column_id !== (int)$newStatusId) {
             return false;
         }
 
@@ -899,12 +923,14 @@ new #[Lazy] class extends Component {
         $movedTaskId = null;
         $movedAssigneeIds = [];
         $hasMovedIntoColumn = false;
+        $hadBlockedMove = false;
 
         foreach ($orderedIds as $index => $id) {
             $project = Task::where('workspace_id', $this->workspace->id)->find($id);
             if ($project) {
                 if (!$this->canMoveTask($project, $newStatus)) {
                     \Flux::toast('Anda tidak memiliki izin memindahkan task ini.', variant: 'danger');
+                    $hadBlockedMove = true;
                     continue;
                 }
                 $isNewColumn = (int)$project->workspace_column_id !== (int)$newStatus;
@@ -937,6 +963,9 @@ new #[Lazy] class extends Component {
             $this->checkWipLimitWarning($targetColumn, (int) $newStatus);
         }
         $this->loadProjects();
+        if ($hadBlockedMove) {
+            $this->dispatch('kanban-reinit');
+        }
         WorkspaceTaskUpdated::safeDispatch($this->workspace->id, 'task_reordered', [
             'task_id' => $movedTaskId,
             'assignee_ids' => $movedAssigneeIds,
@@ -991,6 +1020,24 @@ new #[Lazy] class extends Component {
         }
     }
 
+    public function openAnalyticsModal(): void
+    {
+        if (!$this->isAdminOrLeader) {
+            return;
+        }
+        $this->showTrashModal = false;
+        $this->showAnalyticsModal = true;
+    }
+
+    public function openTrashModal(): void
+    {
+        if (!$this->isAdminOrLeader) {
+            return;
+        }
+        $this->showAnalyticsModal = false;
+        $this->showTrashModal = true;
+    }
+
     #[Computed]
     public function trashedTasks()
     {
@@ -1030,6 +1077,18 @@ new #[Lazy] class extends Component {
     #[Computed]
     public function workspaceAnalytics(): array
     {
+        if (!$this->isAdminOrLeader) {
+            return [
+                'total_count' => 0,
+                'done_count' => 0,
+                'on_time_rate' => 0.0,
+                'avg_cycle_days' => 0.0,
+                'overdue_count' => 0,
+                'by_column' => [],
+                'member_workload' => [],
+                'time_by_stage' => [],
+            ];
+        }
         $tasks = $this->workspace->tasks()->with(['assignees:id,name', 'timeLogs', 'workspaceColumn:id,title,type'])->get();
         $total = $tasks->count();
         $doneTasks = $tasks->filter(fn ($t) => $t->completed_at !== null || ($t->workspaceColumn?->type === 'done'));
@@ -1095,6 +1154,7 @@ new #[Lazy] class extends Component {
 
     public function exportTasksCsv()
     {
+        abort_unless($this->isAdminOrLeader, 403);
         $tasks = $this->workspace->tasks()->with(['workspaceColumn:id,title', 'assignees:id,name', 'timeLogs'])->orderBy('position')->get();
         $filename = \Illuminate\Support\Str::slug($this->workspace->name ?: 'workspace') . '-tasks-' . now()->format('Ymd') . '.csv';
 
@@ -1196,6 +1256,121 @@ new #[Lazy] class extends Component {
         <flux:button href="{{ route('workspaces.index') }}" wire:navigate variant="subtle" size="sm" icon="arrow-left" class="shrink-0" title="Kembali ke Daftar Workspace" />
     </x-slot:leading>
 
+    <x-slot:search_actions>
+        @php
+            $popoverFilterCount = ($filterAssignee !== '' && $filterAssignee !== 'me' ? 1 : 0)
+                + ($filterPriority !== '' ? 1 : 0)
+                + ($filterLabel !== '' ? 1 : 0)
+                + ($filterDue !== '' ? 1 : 0);
+            $hasAnyBoardFilter = $search !== '' || $filterAssignee !== '' || $filterPriority !== '' || $filterLabel !== '' || $filterDue !== '';
+            $viewModesMeta = [
+                'kanban' => ['label' => 'Kanban', 'icon' => 'view-columns', 'next' => 'Tabel'],
+                'table' => ['label' => 'Tabel', 'icon' => 'table-cells', 'next' => 'Kalender'],
+                'calendar' => ['label' => 'Kalender', 'icon' => 'calendar-days', 'next' => 'Timeline'],
+                'timeline' => ['label' => 'Timeline', 'icon' => 'bars-3-bottom-left', 'next' => 'Kanban'],
+            ];
+            $currViewMeta = $viewModesMeta[$viewMode] ?? $viewModesMeta['kanban'];
+        @endphp
+
+        {{-- Single Cycle View Switcher --}}
+        <button type="button"
+                wire:click="cycleViewMode"
+                title="Tampilan: {{ $currViewMeta['label'] }} (Klik untuk ganti ke {{ $currViewMeta['next'] }})"
+                class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 transition-all cursor-pointer shrink-0">
+            <flux:icon :name="$currViewMeta['icon']" class="w-3.5 h-3.5 text-indigo-500" />
+            <span class="hidden sm:inline">{{ $currViewMeta['label'] }}</span>
+            <flux:icon.arrows-right-left class="w-3 h-3 text-zinc-400 hidden lg:inline" />
+        </button>
+
+        {{-- Quick Toggle: Tugas Saya (Leader/Admin/Observer only) --}}
+        @if($isAdminOrLeader || $isObserver)
+        <button type="button"
+                wire:click="$set('filterAssignee', '{{ $filterAssignee === 'me' ? '' : 'me' }}')"
+                title="Filter Tugas Saya"
+                class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer shrink-0 {{ $filterAssignee === 'me' ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700 shadow-xs' : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800' }}">
+            <flux:icon.user class="w-3.5 h-3.5" />
+            <span class="hidden xl:inline">Tugas Saya</span>
+        </button>
+        @endif
+
+        {{-- Filter Popover (Assignee, Prioritas, Label, Deadline) --}}
+        <div class="relative" x-data="{ openFilterPopover: false }" @click.outside="openFilterPopover = false" @keydown.escape.window="openFilterPopover = false">
+            <button type="button"
+                    @click="openFilterPopover = !openFilterPopover"
+                    title="Filter Tugas"
+                    class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer shrink-0 {{ $popoverFilterCount > 0 ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700 shadow-xs' : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800' }}">
+                <flux:icon.funnel class="w-3.5 h-3.5" />
+                <span class="hidden sm:inline">Filter</span>
+                @if($popoverFilterCount > 0)
+                    <span class="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold bg-indigo-600 text-white tabular-nums">{{ $popoverFilterCount }}</span>
+                @endif
+            </button>
+
+            <div x-show="openFilterPopover"
+                 x-transition.opacity
+                 x-cloak
+                 class="absolute -left-24 sm:left-0 top-full mt-2 w-[min(19rem,calc(100vw-1.5rem))] sm:w-80 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-xl p-3.5 z-[9999] space-y-3">
+                <div class="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Filter Tugas</span>
+                    @if($hasAnyBoardFilter)
+                        <button type="button" wire:click="resetFilters" @click="openFilterPopover = false" class="text-[11px] font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400 cursor-pointer">
+                            Reset Semua
+                        </button>
+                    @endif
+                </div>
+
+                <div class="space-y-2.5">
+                    @if($isAdminOrLeader || $isObserver)
+                    <div>
+                        <label class="block text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 mb-1">Assignee</label>
+                        <select wire:model.live="filterAssignee" class="w-full h-8 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-2.5 text-zinc-800 dark:text-zinc-200">
+                            <option value="">Semua Assignee</option>
+                            <option value="me">Tugas Saya</option>
+                            @foreach($workspace->users as $wMember)
+                                <option value="{{ $wMember->id }}">{{ $wMember->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    @endif
+
+                    <div>
+                        <label class="block text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 mb-1">Prioritas</label>
+                        <select wire:model.live="filterPriority" class="w-full h-8 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-2.5 text-zinc-800 dark:text-zinc-200">
+                            <option value="">Semua Prioritas</option>
+                            <option value="critical">Critical</option>
+                            <option value="high">High</option>
+                            <option value="normal">Normal</option>
+                            <option value="low">Low</option>
+                        </select>
+                    </div>
+
+                    @if(!empty($availableLabels))
+                    <div>
+                        <label class="block text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 mb-1">Label</label>
+                        <select wire:model.live="filterLabel" class="w-full h-8 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-2.5 text-zinc-800 dark:text-zinc-200">
+                            <option value="">Semua Label</option>
+                            @foreach($availableLabels as $lbl)
+                                <option value="{{ $lbl['id'] }}">{{ $lbl['name'] }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    @endif
+
+                    <div>
+                        <label class="block text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 mb-1">Deadline</label>
+                        <select wire:model.live="filterDue" class="w-full h-8 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-2.5 text-zinc-800 dark:text-zinc-200">
+                            <option value="">Semua Deadline</option>
+                            <option value="overdue">Terlambat</option>
+                            <option value="today">Hari Ini</option>
+                            <option value="week">7 Hari ke Depan</option>
+                            <option value="none">Tanpa Deadline</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </x-slot:search_actions>
+
     <x-slot:subtitleSuffix>
         <button wire:click="$set('showInfoModal', true)" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 flex items-center gap-0.5 outline-none font-semibold cursor-pointer">
             <flux:icon.information-circle class="w-3 h-3" />
@@ -1206,8 +1381,8 @@ new #[Lazy] class extends Component {
 
     {{-- Header Actions: avatars, Members/OKR/KPI --}}
     <x-slot:actions>
-        {{-- Avatars (Tablet/Desktop; mobile uses Members icon) --}}
-        <div class="hidden sm:flex -space-x-2 shrink-0">
+        {{-- Avatars (Large desktop only) --}}
+        <div class="hidden 2xl:flex -space-x-2 shrink-0">
             @foreach($workspace->users->take(3) as $i => $member)
                 <div class="w-7 h-7 rounded-full border-2 border-white dark:border-zinc-900 overflow-hidden"
                      title="{{ $member->name }} ({{ $member->pivot->role }})">
@@ -1227,13 +1402,11 @@ new #[Lazy] class extends Component {
             @endif
         </div>
 
-        <div class="hidden sm:block w-px h-5 bg-zinc-200 dark:bg-zinc-700 mx-0.5"></div>
+        <div class="hidden 2xl:block w-px h-5 bg-zinc-200 dark:bg-zinc-700 mx-0.5"></div>
 
         {{-- Mobile: compact primary actions + notification bell + overflow menu --}}
         <div class="sm:hidden flex items-center gap-0.5">
             <flux:button wire:click="$set('showMembersModal', true)" variant="subtle" size="sm" icon="users" title="Members" />
-            <flux:button variant="subtle" size="sm" icon="flag" wire:click="$set('showOkrModal', true)" title="OKR" />
-            <flux:button variant="subtle" size="sm" icon="chart-bar" wire:click="$set('showKpiModal', true)" title="KPI" />
 
             <button type="button"
                     x-data="{ count: {{ auth()->check() ? auth()->user()->unreadNotifications()->count() : 0 }} }"
@@ -1253,12 +1426,20 @@ new #[Lazy] class extends Component {
             <div class="relative" x-data="{ showMobileMenu: false }" @click.outside="showMobileMenu = false">
                 <flux:button type="button" @click="showMobileMenu = !showMobileMenu" variant="subtle" size="sm" icon="ellipsis-horizontal" title="Menu Lainnya" />
                 <div x-show="showMobileMenu" x-transition.opacity x-cloak class="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-xl p-2 z-[9999] space-y-1">
-                    <button type="button" wire:click="$set('showAnalyticsModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
+                    <button type="button" wire:click="$set('showOkrModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
+                        <flux:icon.flag class="w-4 h-4 text-indigo-500 shrink-0" />
+                        <span>OKR</span>
+                    </button>
+                    <button type="button" wire:click="$set('showKpiModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
+                        <flux:icon.chart-bar class="w-4 h-4 text-violet-500 shrink-0" />
+                        <span>KPI</span>
+                    </button>
+                    @if($isAdminOrLeader)
+                    <button type="button" wire:click="openAnalyticsModal" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
                         <flux:icon.presentation-chart-line class="w-4 h-4 text-emerald-500 shrink-0" />
                         <span>Analitik Workspace</span>
                     </button>
-                    @if($isAdminOrLeader)
-                    <button type="button" wire:click="$set('showTrashModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
+                    <button type="button" wire:click="openTrashModal" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
                         <flux:icon.trash class="w-4 h-4 text-rose-500 shrink-0" />
                         <span>Trash (Tugas Terhapus)</span>
                     </button>
@@ -1282,12 +1463,12 @@ new #[Lazy] class extends Component {
             </div>
         </div>
         <div class="hidden sm:flex items-center gap-1">
-            <flux:button wire:click="$set('showMembersModal', true)" variant="subtle" size="sm" icon="users">Members</flux:button>
-            <flux:button variant="subtle" size="sm" icon="flag" wire:click="$set('showOkrModal', true)">OKR</flux:button>
-            <flux:button variant="subtle" size="sm" icon="chart-bar" wire:click="$set('showKpiModal', true)">KPI</flux:button>
-            <flux:button variant="subtle" size="sm" icon="presentation-chart-line" wire:click="$set('showAnalyticsModal', true)">Analitik</flux:button>
+            <flux:button wire:click="$set('showMembersModal', true)" variant="subtle" size="sm" icon="users" title="Members"><span class="hidden xl:inline">Members</span></flux:button>
+            <flux:button variant="subtle" size="sm" icon="flag" wire:click="$set('showOkrModal', true)" title="OKR">OKR</flux:button>
+            <flux:button variant="subtle" size="sm" icon="chart-bar" wire:click="$set('showKpiModal', true)" title="KPI">KPI</flux:button>
             @if($isAdminOrLeader)
-                <flux:button variant="subtle" size="sm" icon="trash" wire:click="$set('showTrashModal', true)" title="Trash" />
+                <flux:button variant="subtle" size="sm" icon="presentation-chart-line" wire:click="openAnalyticsModal" title="Analitik Workspace"><span class="hidden xl:inline">Analitik</span></flux:button>
+                <flux:button variant="subtle" size="sm" icon="trash" wire:click="openTrashModal" title="Trash" />
             @endif
 
             <div class="relative" x-data="{ showBgSettings: false }" @click.outside="showBgSettings = false">
@@ -1306,66 +1487,48 @@ new #[Lazy] class extends Component {
     </x-slot:actions>
 
     <x-slot:subbar>
-        <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm border-b border-zinc-200/70 dark:border-zinc-800/70 mb-1">
-            {{-- View Switcher --}}
-            <div class="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg">
-                @foreach([
-                    'kanban' => ['label' => 'Kanban', 'icon' => 'view-columns'],
-                    'table' => ['label' => 'Tabel', 'icon' => 'table-cells'],
-                    'calendar' => ['label' => 'Kalender', 'icon' => 'calendar-days'],
-                    'timeline' => ['label' => 'Timeline', 'icon' => 'bars-3-bottom-left'],
-                ] as $vKey => $vInfo)
-                    <button type="button"
-                            wire:click="setViewMode('{{ $vKey }}')"
-                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer {{ $viewMode === $vKey ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200' }}">
-                        <flux:icon :name="$vInfo['icon']" class="w-3.5 h-3.5" />
-                        <span class="hidden sm:inline">{{ $vInfo['label'] }}</span>
-                    </button>
-                @endforeach
-            </div>
-
-            {{-- Multi-Filter Bar --}}
-            <div class="flex flex-wrap items-center gap-1.5">
-                <select wire:model.live="filterAssignee" class="h-7 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-700 dark:text-zinc-200">
-                    <option value="">Semua Assignee</option>
-                    <option value="me">Tugas Saya</option>
-                    @foreach($workspace->users as $wMember)
-                        <option value="{{ $wMember->id }}">{{ $wMember->name }}</option>
-                    @endforeach
-                </select>
-
-                <select wire:model.live="filterPriority" class="h-7 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-700 dark:text-zinc-200">
-                    <option value="">Semua Prioritas</option>
-                    <option value="critical">Critical</option>
-                    <option value="high">High</option>
-                    <option value="normal">Normal</option>
-                    <option value="low">Low</option>
-                </select>
-
-                @if(!empty($availableLabels))
-                <select wire:model.live="filterLabel" class="h-7 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-700 dark:text-zinc-200">
-                    <option value="">Semua Label</option>
-                    @foreach($availableLabels as $lbl)
-                        <option value="{{ $lbl['id'] }}">{{ $lbl['name'] }}</option>
-                    @endforeach
-                </select>
-                @endif
-
-                <select wire:model.live="filterDue" class="h-7 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-zinc-700 dark:text-zinc-200">
-                    <option value="">Semua Deadline</option>
-                    <option value="overdue">Terlambat</option>
-                    <option value="today">Hari Ini</option>
-                    <option value="week">7 Hari ke Depan</option>
-                    <option value="none">Tanpa Deadline</option>
-                </select>
-
-                @if($search !== '' || $filterAssignee !== '' || $filterPriority !== '' || $filterLabel !== '' || $filterDue !== '')
-                    <button type="button" wire:click="resetFilters" class="h-7 px-2 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-900/20 transition-colors cursor-pointer">
-                        Reset
-                    </button>
-                @endif
-            </div>
+        @if($search !== '' || $filterAssignee !== '' || $filterPriority !== '' || $filterLabel !== '' || $filterDue !== '')
+        <div class="flex flex-wrap items-center justify-end gap-1.5 px-3 lg:px-0 py-1.5 mb-1">
+            @if($filterAssignee !== '')
+                @php
+                    $assigneeName = $filterAssignee === 'me'
+                        ? 'Tugas Saya'
+                        : (collect($workspace->users)->firstWhere('id', (int) $filterAssignee)?->name ?? 'Assignee');
+                @endphp
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                    <span>{{ $assigneeName }}</span>
+                    <button type="button" wire:click="$set('filterAssignee', '')" class="hover:text-rose-500 cursor-pointer"><flux:icon.x-mark class="w-3 h-3" /></button>
+                </span>
+            @endif
+            @if($filterPriority !== '')
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                    <span>Prioritas: {{ ucfirst($filterPriority) }}</span>
+                    <button type="button" wire:click="$set('filterPriority', '')" class="hover:text-rose-500 cursor-pointer"><flux:icon.x-mark class="w-3 h-3" /></button>
+                </span>
+            @endif
+            @if($filterLabel !== '')
+                @php
+                    $lblName = collect($availableLabels)->firstWhere('id', (int) $filterLabel)['name'] ?? 'Label';
+                @endphp
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                    <span>Label: {{ $lblName }}</span>
+                    <button type="button" wire:click="$set('filterLabel', '')" class="hover:text-rose-500 cursor-pointer"><flux:icon.x-mark class="w-3 h-3" /></button>
+                </span>
+            @endif
+            @if($filterDue !== '')
+                @php
+                    $dueLabelMap = ['overdue' => 'Terlambat', 'today' => 'Hari Ini', 'week' => '7 Hari', 'none' => 'Tanpa Deadline'];
+                @endphp
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                    <span>Deadline: {{ $dueLabelMap[$filterDue] ?? $filterDue }}</span>
+                    <button type="button" wire:click="$set('filterDue', '')" class="hover:text-rose-500 cursor-pointer"><flux:icon.x-mark class="w-3 h-3" /></button>
+                </span>
+            @endif
+            <button type="button" wire:click="resetFilters" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/90 dark:bg-zinc-900/90 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer">
+                Reset
+            </button>
         </div>
+        @endif
     </x-slot:subbar>
 
     <x-slot:table_layout>
@@ -1415,9 +1578,11 @@ new #[Lazy] class extends Component {
                  data-is-group="true">
                 
                 {{-- Group Header: this is the drag handle for moving the ENTIRE group --}}
-                <div class="px-4 py-2 bg-zinc-50 dark:bg-zinc-800/50 border-b border-zinc-200 dark:border-zinc-800 rounded-t-xl flex items-center justify-between column-header-handle cursor-grab active:cursor-grabbing select-none relative">
+                <div class="px-4 py-2 bg-zinc-50 dark:bg-zinc-800/50 border-b border-zinc-200 dark:border-zinc-800 rounded-t-xl flex items-center justify-between {{ $isAdminOrLeader ? 'column-header-handle cursor-grab active:cursor-grabbing' : '' }} select-none relative">
                     <div class="flex items-center gap-2 sticky left-4 z-10 w-fit bg-zinc-50 dark:bg-zinc-800/50 pr-2">
+                        @if($isAdminOrLeader)
                         <svg class="w-3.5 h-3.5 text-zinc-400" fill="currentColor" viewBox="0 0 20 20"><path d="M7 2a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm6 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-6 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm6 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-6 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm6 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"/></svg>
+                        @endif
                         <span class="font-bold text-zinc-800 dark:text-zinc-200 text-sm">{{ $parentColumn['title'] }}</span>
                     </div>
                     @if($isAdminOrLeader)
@@ -1463,9 +1628,11 @@ new #[Lazy] class extends Component {
                              
                             @if($hasGrandchildren)
                                 <div class="group-col-wrapper grid grid-rows-[auto_minmax(0,1fr)] h-full bg-transparent rounded-xl border border-zinc-200 dark:border-zinc-800 min-w-full w-max">
-                                    <div class="px-4 py-2 bg-zinc-50 dark:bg-zinc-800/50 border-b border-zinc-200 dark:border-zinc-800 rounded-t-xl flex items-center justify-between column-header-handle cursor-grab active:cursor-grabbing select-none relative">
+                                    <div class="px-4 py-2 bg-zinc-50 dark:bg-zinc-800/50 border-b border-zinc-200 dark:border-zinc-800 rounded-t-xl flex items-center justify-between {{ $isAdminOrLeader ? 'column-header-handle cursor-grab active:cursor-grabbing' : '' }} select-none relative">
                                         <div class="flex items-center gap-2 sticky left-4 z-10 w-fit bg-zinc-50 dark:bg-zinc-800/50 pr-2">
+                                            @if($isAdminOrLeader)
                                             <svg class="w-3.5 h-3.5 text-zinc-400" fill="currentColor" viewBox="0 0 20 20"><path d="M7 2a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm6 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-6 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm6 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-6 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm6 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"/></svg>
+                                            @endif
                                             <span class="font-bold text-zinc-800 dark:text-zinc-200 text-sm">{{ $childColumn['title'] }}</span>
                                         </div>
                                         @if($isAdminOrLeader)
@@ -1750,7 +1917,7 @@ new #[Lazy] class extends Component {
     </flux:modal>
 
     {{-- Members Management Modal --}}
-    <flux:modal wire:model="showMembersModal" class="w-full max-w-2xl">
+    <flux:modal name="board-members" wire:key="board-members-modal" wire:model="showMembersModal" class="w-full max-w-2xl">
         <div class="p-4 space-y-6 max-h-[85vh] overflow-y-auto custom-scrollbar">
             <div class="flex justify-between items-center border-b border-zinc-200 dark:border-zinc-700 pb-4">
                 <h2 class="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Anggota Workspace</h2>
@@ -1806,14 +1973,24 @@ new #[Lazy] class extends Component {
                                             <span class="inline-flex items-center rounded-md bg-yellow-50 dark:bg-yellow-900/20 px-1.5 py-0.5 text-[10px] font-medium text-yellow-800 dark:text-yellow-500 ring-1 ring-inset ring-yellow-600/20">Owner</span>
                                         @endif
                                     </div>
-                                    <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ $member->email }}</p>
+                                    @if($this->isAdminOrLeader)
+                                        <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ $member->email }}</p>
+                                    @endif
                                 </div>
                             </div>
                             
                             <div class="flex items-center gap-3">
-                                @if($this->isAdminOrLeader && $workspace->owner_id != $member->id)
+                                @php
+                                    $canManageAdmins = $this->canManageAdminMembers();
+                                    $canEditThisMember = $this->isAdminOrLeader
+                                        && $workspace->owner_id != $member->id
+                                        && ($member->pivot->role !== 'admin' || $canManageAdmins);
+                                @endphp
+                                @if($canEditThisMember)
                                     <flux:select wire:change="updateRole({{ $member->id }}, $event.target.value)" size="sm" class="w-32">
-                                        <option value="admin" {{ $member->pivot->role === 'admin' ? 'selected' : '' }}>Admin</option>
+                                        @if($canManageAdmins)
+                                            <option value="admin" {{ $member->pivot->role === 'admin' ? 'selected' : '' }}>Admin</option>
+                                        @endif
                                         <option value="leader" {{ $member->pivot->role === 'leader' ? 'selected' : '' }}>Leader</option>
                                         <option value="pengawas" {{ $member->pivot->role === 'pengawas' ? 'selected' : '' }}>Pengawas</option>
                                         <option value="member" {{ $member->pivot->role === 'member' ? 'selected' : '' }}>Member</option>
@@ -1834,7 +2011,7 @@ new #[Lazy] class extends Component {
     </flux:modal>
 
     {{-- OKR Modal --}}
-    <flux:modal wire:model="showOkrModal" :closable="false" class="w-full md:max-w-6xl !p-0 !overflow-hidden max-sm:!m-0 max-sm:!w-[100vw] max-sm:!max-w-[100vw] max-sm:!h-[100dvh] max-sm:!max-h-[100dvh] max-sm:!rounded-none">
+    <flux:modal name="board-okr" wire:key="board-okr-modal" wire:model="showOkrModal" :closable="false" class="w-full md:max-w-6xl !p-0 !overflow-hidden max-sm:!m-0 max-sm:!w-[100vw] max-sm:!max-w-[100vw] max-sm:!h-[100dvh] max-sm:!max-h-[100dvh] max-sm:!rounded-none">
         <div class="flex flex-col max-h-[85vh] max-sm:h-[100dvh] max-sm:max-h-[100dvh]">
             <div class="flex items-center justify-between px-4 py-3 sm:px-6 sm:pt-4 sm:pb-1 border-b sm:border-b-0 border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shrink-0">
                 <span class="sm:hidden text-sm font-bold text-zinc-900 dark:text-white tracking-tight">OKR</span>
@@ -1849,7 +2026,7 @@ new #[Lazy] class extends Component {
     </flux:modal>
 
     {{-- KPI Modal --}}
-    <flux:modal wire:model="showKpiModal" :closable="false" class="w-full md:max-w-6xl !p-0 !overflow-hidden max-sm:!m-0 max-sm:!w-[100vw] max-sm:!max-w-[100vw] max-sm:!h-[100dvh] max-sm:!max-h-[100dvh] max-sm:!rounded-none">
+    <flux:modal name="board-kpi" wire:key="board-kpi-modal" wire:model="showKpiModal" :closable="false" class="w-full md:max-w-6xl !p-0 !overflow-hidden max-sm:!m-0 max-sm:!w-[100vw] max-sm:!max-w-[100vw] max-sm:!h-[100dvh] max-sm:!max-h-[100dvh] max-sm:!rounded-none">
         <div class="flex flex-col max-h-[85vh] max-sm:h-[100dvh] max-sm:max-h-[100dvh]">
             <div class="flex items-center justify-between px-4 py-3 sm:px-6 sm:pt-4 sm:pb-1 border-b sm:border-b-0 border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shrink-0">
                 <span class="sm:hidden text-sm font-bold text-zinc-900 dark:text-white tracking-tight">KPI</span>
@@ -1926,7 +2103,7 @@ new #[Lazy] class extends Component {
     </div>
     
     {{-- Info / Guidelines Modal --}}
-    <flux:modal wire:model="showInfoModal" class="w-full max-w-2xl">
+    <flux:modal name="board-info" wire:key="board-info-modal" wire:model="showInfoModal" class="w-full max-w-2xl">
         <div class="space-y-6">
             <div class="flex items-center gap-3 border-b border-zinc-200 dark:border-zinc-700 pb-4">
                 <div class="p-2 bg-indigo-50 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 rounded-lg">
@@ -1977,6 +2154,7 @@ new #[Lazy] class extends Component {
     </flux:modal>
 
     {{-- Rich Text Editor Modal for Workspace Description --}}
+    @if($isAdminOrLeader)
     <x-rich-editor-modal 
         title="Edit Panduan Workspace"
         subtitle="Mode Lengkap"
@@ -1985,6 +2163,7 @@ new #[Lazy] class extends Component {
         onCancel="showWorkspaceEditor = false; $wire.set('showInfoModal', true);"
         showVariable="showWorkspaceEditor"
     />
+    @endif
 
     @include('livewire.workspace.partials.board-analytics-modal')
     @include('livewire.workspace.partials.board-trash-modal')

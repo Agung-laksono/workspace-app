@@ -64,10 +64,11 @@ Route::get('/robots.txt', function () {
 });
 
 Route::middleware(['auth'])->group(function () {
-    Route::get('/dashboard', Dashboard::class)->name('dashboard');
-
-    Route::get('/workspaces', BoardList::class)->name('workspaces.index');
-    Volt::route('/workspaces/{workspace}', 'workspace.board-kanban')->name('workspaces.show');
+    Route::middleware(['can:workspace.view'])->group(function () {
+        Route::get('/dashboard', Dashboard::class)->name('dashboard');
+        Route::get('/workspaces', BoardList::class)->name('workspaces.index');
+        Volt::route('/workspaces/{workspace}', 'workspace.board-kanban')->name('workspaces.show');
+    });
     Volt::route('/notifications', 'notifications.index')->name('notifications.index');
 
     Route::get('/beams/auth', function () {

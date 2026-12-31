@@ -3,6 +3,7 @@
     :column="$columnData"
     component-id="workspace-{{ $workspace->id }}"
     :count="$columnProjects->count()"
+    :can-drag-column="$isAdminOrLeader"
 >
     {{-- Column Header Actions --}}
     @if($isAdminOrLeader)
@@ -60,7 +61,7 @@
                 $completedSub = isset($project['subtasks']) ? collect($project['subtasks'])->where('is_completed', true)->count() : 0;
                 $isAssignedToMe = !empty($project['assignees']) && collect($project['assignees'])->contains('id', auth()->id());
                 $colType = $columnData['type'] ?? 'normal';
-                $isRestrictedOut = in_array($colType, ['backlog', 'review', 'done']);
+                $isRestrictedOut = in_array($colType, ['backlog', 'review', 'done', 'arsip'], true);
                 $canDrag = $isAdminOrLeader || ($isAssignedToMe && !$isRestrictedOut);
                 
                 $hasUnreadUpdate = false;
@@ -206,7 +207,7 @@
                                         @php
                                             $optHasChildren = collect($columns)->where('parent_id', $optData['id'])->isNotEmpty();
                                             $optHidden = ($optData['is_hidden'] ?? false) && !$isAdminOrLeader;
-                                            $optBlockedForMember = !$isAdminOrLeader && (($optData['type'] ?? 'normal') === 'done');
+                                            $optBlockedForMember = !$isAdminOrLeader && in_array($optData['type'] ?? 'normal', ['backlog', 'done', 'arsip'], true);
                                         @endphp
                                         @if($optData['id'] != $statusKey && !$optHasChildren && !$optHidden && !$optBlockedForMember)
                                             <flux:menu.item wire:click="move({{ $project['id'] }}, '{{ $optData['id'] }}')">{{ $optData['title'] }}</flux:menu.item>

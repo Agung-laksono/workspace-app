@@ -3,14 +3,16 @@
                         $commentsList = $selectedProject['comments'] ?? [];
                         $commentCount = count($commentsList);
                     @endphp
-                    <div class="flex items-start gap-4">
-                        <div class="mt-1 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm">
+                    <div class="flex items-stretch gap-4 sm:min-h-[340px]">
+                        <div class="hidden sm:block self-start mt-1 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm">
                             <flux:icon.chat-bubble-left-right class="w-5 h-5" />
                         </div>
-                        <div class="flex-1 min-w-0 space-y-6">
+                        <div class="flex-1 min-w-0 flex flex-col justify-between gap-6">
+                            <div>
                             <div class="flex items-center justify-between mb-2">
-                                <div class="flex items-center gap-2.5">
-                                    <h3 class="text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">Activity</h3>
+                                <div class="flex items-center gap-2">
+                                    <flux:icon.chat-bubble-left-right class="w-4 h-4 text-zinc-400 sm:hidden shrink-0" />
+                                    <h3 class="text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">Activity</h3>
                                     @if($commentCount > 0)
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700">
                                             {{ $commentCount }}
@@ -203,6 +205,7 @@
                                     </div>
                                 @endforelse
                             </div>
+                            </div>
 
                             {{-- Add Comment Form --}}
                             @once
@@ -212,7 +215,7 @@
                                 </style>
                             @endonce
 
-                            <div class="sticky bottom-0 bg-white dark:bg-zinc-900 pt-3 pb-2 z-10 border-t border-zinc-100 dark:border-zinc-800/80">
+                            <div class="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-3 sm:pb-4 bg-white dark:bg-zinc-900 z-20 border-t border-zinc-200/80 dark:border-zinc-800 shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.06)]">
                                 <div class="flex items-start gap-3"
                                      wire:key="comment-form-{{ $selectedProject['id'] ?? 'none' }}"
                                      @reply-comment.window="insertMention($event.detail.name)"

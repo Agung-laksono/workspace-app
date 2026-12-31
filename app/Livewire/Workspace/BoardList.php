@@ -63,9 +63,7 @@ class BoardList extends Component
     public function openEdit($workspaceId): void
     {
         $workspace = Workspace::findOrFail($workspaceId);
-        if (! $this->canManage($workspace)) {
-            return;
-        }
+        abort_unless($this->canManage($workspace), 403);
 
         $this->editingWorkspaceId = $workspaceId;
         $this->editName = $workspace->name;
@@ -86,9 +84,7 @@ class BoardList extends Component
         ]);
 
         $workspace = Workspace::findOrFail($this->editingWorkspaceId);
-        if (! $this->canManage($workspace)) {
-            return;
-        }
+        abort_unless($this->canManage($workspace), 403);
 
         $data = [
             'name' => $this->editName,
@@ -120,9 +116,7 @@ class BoardList extends Component
     public function toggleActive($workspaceId): void
     {
         $workspace = Workspace::findOrFail($workspaceId);
-        if (! $this->canManage($workspace)) {
-            return;
-        }
+        abort_unless($this->canManage($workspace), 403);
 
         $workspace->update(['is_active' => ! $workspace->is_active]);
     }
@@ -130,9 +124,7 @@ class BoardList extends Component
     public function deleteWorkspace($workspaceId): void
     {
         $workspace = Workspace::findOrFail($workspaceId);
-        if ($workspace->owner_id !== Auth::id() && ! Auth::user()?->hasRole('Super Admin')) {
-            return;
-        }
+        abort_unless($workspace->owner_id === Auth::id() || Auth::user()?->hasRole('Super Admin'), 403);
 
         if ($workspace->cover_image) {
             Storage::disk('public')->delete($workspace->cover_image);

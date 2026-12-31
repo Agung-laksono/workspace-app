@@ -69,6 +69,7 @@
                 </div>
             </flux:sidebar.header>
 
+            @can('workspace.view')
             <flux:sidebar.nav>
                 <div class="px-3 py-2 text-xs font-medium text-zinc-400 leading-none truncate in-data-flux-sidebar-collapsed-desktop:hidden">
                     Menu Utama
@@ -90,6 +91,7 @@
                     Workspace
                 </flux:sidebar.item>
             </flux:sidebar.nav>
+            @endcan
 
             <flux:sidebar.spacer />
 

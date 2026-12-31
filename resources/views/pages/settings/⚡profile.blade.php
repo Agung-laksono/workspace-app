@@ -20,6 +20,7 @@ new #[Title('Profile settings')] class extends Component {
 
     public function mount(): void
     {
+        abort_unless(auth()->user()?->can('profile.view'), 403);
         $this->name = Auth::user()->name;
         $this->username = Auth::user()->username ?? '';
         $this->email = Auth::user()->email;

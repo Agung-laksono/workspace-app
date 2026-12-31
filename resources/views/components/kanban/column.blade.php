@@ -3,7 +3,8 @@
     'column',
     'componentId',
     'count' => 0,
-    'defaultCollapsed' => false
+    'defaultCollapsed' => false,
+    'canDragColumn' => false,
 ])
 
 <div x-data="{ collapsed: $persist({{ $defaultCollapsed ? 'true' : 'false' }}).as('kanban-col-{{ $componentId }}-{{ $statusKey }}-user-{{ auth()->id() }}') }"
@@ -14,7 +15,7 @@
      wire:key="kanban-column-{{ $componentId }}-{{ $statusKey }}">
     
     {{-- Column Header --}}
-    <div class="px-4 py-1.5 lg:py-4 flex justify-between items-center rounded-t-xl transition-all duration-300 column-header-handle cursor-grab active:cursor-grabbing"
+    <div class="px-4 py-1.5 lg:py-4 flex justify-between items-center rounded-t-xl transition-all duration-300 {{ $canDragColumn ? 'column-header-handle cursor-grab active:cursor-grabbing' : '' }}"
          :class="(collapsed ? 'flex-col gap-4 h-full pb-8' : '')">
         <div class="flex items-start gap-2 min-w-0" :class="collapsed ? 'flex-col items-center' : ''">
             @php

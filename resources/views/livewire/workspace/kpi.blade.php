@@ -42,6 +42,7 @@ new class extends Component {
             || in_array($role, ['admin', 'leader'], true)
             || $user->hasRole(['Manager', 'Super Admin'])
         );
+        abort_unless($this->isAdminOrLeader || in_array($role, ['pengawas', 'member'], true), 403);
     }
 
     private function ensureAdminOrLeader(): void
@@ -366,6 +367,7 @@ new class extends Component {
         @endif
     </div>
 
+    @if($this->isAdminOrLeader)
     {{-- KPI Modal --}}
     <flux:modal wire:model="showForm" class="max-w-lg w-full">
         <div class="p-6">
@@ -413,6 +415,7 @@ new class extends Component {
             </form>
         </div>
     </flux:modal>
+    @endif
 
     {{-- History Modal --}}
     <flux:modal name="kpi-history-modal" class="w-full sm:w-[500px]" x-on:open-kpi-history-modal.window="$nextTick(() => $flux.modal('kpi-history-modal').show())">
