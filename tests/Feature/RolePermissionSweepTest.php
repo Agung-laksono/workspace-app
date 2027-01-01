@@ -51,6 +51,11 @@ class RolePermissionSweepTest extends TestCase
         Task::create(['workspace_id' => $ws->id, 'workspace_column_id' => $colHidden->id, 'title' => 'Secret Task', 'position' => 0]);
 
         $this->actingAs($member);
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Mode Gelap / Terang', false)
+            ->assertSee('toggleFullscreen()', false);
+
         Livewire::test(Dashboard::class)
             ->assertViewHas('hasManagedWorkspaces', false)
             ->assertViewHas('canSeePortfolio', false)
@@ -109,6 +114,7 @@ class RolePermissionSweepTest extends TestCase
             ->assertDontSee('Analitik Workspace')
             ->assertDontSee('Filter Tugas Saya')
             ->assertDontSee('admin-secret@example.com')
+            ->assertDontSee('showAddTask(' . $todoCol->id . ')', false)
             ->call('openAnalyticsModal')
             ->assertSet('showAnalyticsModal', false)
             ->call('move', $task->id, $arsipCol->id)
@@ -123,6 +129,7 @@ class RolePermissionSweepTest extends TestCase
         $this->actingAs($leader);
         Livewire::withoutLazyLoading();
         Volt::test('workspace.board-kanban', ['workspace' => $ws])
+            ->assertSee('showAddTask(\'' . $todoCol->id . '\')', false)
             ->call('updateRole', $admin->id, 'member')
             ->call('removeMember', $admin->id);
 
@@ -452,6 +459,10 @@ class RolePermissionSweepTest extends TestCase
         $this->actingAs($member);
         $modal = Volt::test('workspace.task-detail-modal', ['workspace' => $ws->load('users')])
             ->call('openModal', $task->id, [$col->toArray()])
+            ->assertSee('Mode Fullscreen', false)
+            ->assertSee('sm:grid-cols-12', false)
+            ->assertSee('sm:order-2', false)
+            ->assertSee('sm:order-1', false)
             ->call('startTimer')
             ->assertSee('Timer Aktif')
             ->assertSee('liveTaskTimer(', false)
@@ -470,5 +481,44 @@ class RolePermissionSweepTest extends TestCase
             'task_id' => $task->id,
             'user_id' => $member->id,
         ]);
+    }
+
+    public function test_rich_editor_description_preserves_and_renders_tables_and_headings(): void
+    {
+        $leader = User::factory()->create();
+        $leader->assignRole('Manager');
+
+        $ws = Workspace::create([
+            'name' => 'Rich Desc WS',
+            'owner_id' => $leader->id,
+            'is_active' => true,
+        ]);
+        $ws->users()->attach($leader->id, ['role' => 'admin']);
+
+        $col = WorkspaceColumn::create([
+            'workspace_id' => $ws->id,
+            'title' => 'To Do',
+            'type' => 'normal',
+            'position' => 0,
+        ]);
+
+        $task = Task::create([
+            'workspace_id' => $ws->id,
+            'workspace_column_id' => $col->id,
+            'title' => 'Brief Rich HTML',
+            'position' => 0,
+        ]);
+
+        $richHtml = '<h2>Brief Konten</h2><table border="1" style="border-collapse: collapse; width: 100%;"><colgroup><col style="width: 50%;"><col style="width: 50%;"></colgroup><thead><tr><th>Item</th><th>Status</th></tr></thead><tbody><tr><td><span style="color: #ef4444;">Syuting</span></td><td>Siap</td></tr></tbody></table>';
+
+        $this->actingAs($leader);
+        Volt::test('workspace.task-detail-modal', ['workspace' => $ws->load('users')])
+            ->call('openModal', $task->id, [$col->toArray()])
+            ->set('tempDescription', $richHtml)
+            ->call('saveRichDescription')
+            ->assertSee('<h2>Brief Konten</h2>', false)
+            ->assertSee('<colgroup>', false)
+            ->assertSee('<th>Item</th>', false)
+            ->assertSee('color: #ef4444', false);
     }
 }

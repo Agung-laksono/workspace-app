@@ -10,7 +10,7 @@
 <dialog wire:ignore.self
         data-rich-editor-modal
         x-effect="if ({{ $showVariable }}) { if (!$el.open) $el.showModal(); } else { if ($el.open) $el.close(); }"
-        @cancel.prevent="{{ $onCancel }}"
+        @cancel.prevent="if ($el.querySelector('.tinymce-aux-host .tox-dialog, .tinymce-aux-host .tox-menu, .tox-silver-sink .tox-dialog, .tox-silver-sink .tox-menu')) return; {{ $onCancel }}"
         @click.self="{{ $onCancel }}"
         class="fixed inset-0 m-0 p-4 sm:p-6 w-screen h-screen max-w-none max-h-none bg-transparent border-0 outline-none shadow-none items-center justify-center overflow-visible backdrop:bg-zinc-900/55 dark:backdrop:bg-zinc-950/80 backdrop:backdrop-blur-sm">
 

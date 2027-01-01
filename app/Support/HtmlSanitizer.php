@@ -12,7 +12,7 @@ class HtmlSanitizer
         'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 'ins',
         'sub', 'sup', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li',
         'blockquote', 'pre', 'code', 'hr', 'a', 'img', 'span', 'div',
-        'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'figure', 'figcaption',
+        'table', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'figure', 'figcaption',
     ];
 
     private const DROP_WITH_CONTENT_TAGS = [
@@ -25,14 +25,20 @@ class HtmlSanitizer
         '*' => ['class', 'style', 'title'],
         'a' => ['href', 'target', 'rel'],
         'img' => ['src', 'alt', 'width', 'height'],
+        'table' => ['border', 'cellpadding', 'cellspacing'],
+        'colgroup' => ['span', 'width'],
+        'col' => ['span', 'width'],
         'td' => ['colspan', 'rowspan'],
         'th' => ['colspan', 'rowspan'],
     ];
 
     private const ALLOWED_CSS_PROPS = [
         'color', 'background-color', 'text-align', 'font-weight', 'font-style',
-        'text-decoration', 'max-width', 'width', 'height', 'padding', 'margin',
-        'border', 'border-collapse', 'list-style-type',
+        'font-size', 'line-height', 'text-decoration', 'text-decoration-line',
+        'max-width', 'width', 'height', 'padding', 'padding-top', 'padding-right',
+        'padding-bottom', 'padding-left', 'margin', 'border', 'border-width',
+        'border-style', 'border-color', 'border-top', 'border-right', 'border-bottom',
+        'border-left', 'border-collapse', 'list-style-type', 'vertical-align', 'white-space',
     ];
 
     public static function clean(?string $html): ?string

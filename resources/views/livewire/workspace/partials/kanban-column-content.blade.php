@@ -8,19 +8,36 @@
     {{-- Column Header Actions --}}
     @if($isAdminOrLeader)
     <x-slot:headerActions>
-        <flux:dropdown position="bottom end">
-            <flux:button variant="ghost" size="sm" icon="ellipsis-vertical" class="!px-1.5" />
-            <flux:menu>
-                <flux:menu.item wire:click="showAddTask('{{ $statusKey }}')" icon="plus">Tambah Task</flux:menu.item>
-                <flux:menu.item wire:click="editColumn('{{ $statusKey }}')" icon="pencil">Edit Kolom</flux:menu.item>
-                @if($canMakeGroup ?? false)
-                    <flux:menu.item wire:click="makeColumnGroup('{{ $statusKey }}')" icon="squares-plus">Jadikan Grup Kolom</flux:menu.item>
-                @endif
-                <flux:menu.separator />
-                <flux:menu.item wire:click="deleteColumn('{{ $statusKey }}')" wire:confirm="Hapus kolom '{{ $columnData['title'] }}' dan semua task di dalamnya?" icon="trash" class="text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40">Hapus Kolom</flux:menu.item>
-            </flux:menu>
-        </flux:dropdown>
+        <div class="flex items-center gap-0.5">
+            <flux:button wire:click="showAddTask('{{ $statusKey }}')" variant="ghost" size="sm" icon="plus" class="!px-1.5 text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200" title="Tambah Task" />
+            <flux:dropdown position="bottom end">
+                <flux:button variant="ghost" size="sm" icon="ellipsis-vertical" class="!px-1.5" />
+                <flux:menu>
+                    <flux:menu.item wire:click="showAddTask('{{ $statusKey }}')" icon="plus">Tambah Task</flux:menu.item>
+                    <flux:menu.item wire:click="editColumn('{{ $statusKey }}')" icon="pencil">Edit Kolom</flux:menu.item>
+                    @if($canMakeGroup ?? false)
+                        <flux:menu.item wire:click="makeColumnGroup('{{ $statusKey }}')" icon="squares-plus">Jadikan Grup Kolom</flux:menu.item>
+                    @endif
+                    <flux:menu.separator />
+                    <flux:menu.item wire:click="deleteColumn('{{ $statusKey }}')" wire:confirm="Hapus kolom '{{ $columnData['title'] }}' dan semua task di dalamnya?" icon="trash" class="text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40">Hapus Kolom</flux:menu.item>
+                </flux:menu>
+            </flux:dropdown>
+        </div>
     </x-slot:headerActions>
+    @endif
+
+    {{-- Quick Add Task Inline Form (tepat di bawah header kolom saat klik +) --}}
+    @if($isAdminOrLeader && $addingTaskToColumn == $statusKey)
+        <div wire:key="add-task-form-{{ $statusKey }}"
+             x-data
+             x-init="$nextTick(() => $el.querySelector('input')?.focus())"
+             class="mx-2 mt-1 mb-1 bg-white dark:bg-zinc-800 p-2.5 rounded-lg border border-indigo-300 dark:border-indigo-700/60 shadow-sm space-y-2">
+            <flux:input wire:model="newTaskTitle" placeholder="Judul task baru..." wire:keydown.enter="addTask" @keydown.escape="$wire.cancelAddTask()" />
+            <div class="flex items-center gap-1.5 justify-end">
+                <flux:button wire:click="cancelAddTask" size="xs" variant="ghost">Batal</flux:button>
+                <flux:button wire:click="addTask" size="xs" variant="primary">Tambah</flux:button>
+            </div>
+        </div>
     @endif
 
     <div class="kanban-col-container p-2 flex flex-col gap-2 hide-scroll min-h-[50px]"
@@ -334,17 +351,5 @@
             </div>
         @endforeach
 
-        {{-- Add Task Inline Form --}}
-        @if($isAdminOrLeader)
-            @if($addingTaskToColumn == $statusKey)
-                <div class="bg-white dark:bg-zinc-800 p-3 rounded-lg border border-indigo-200 dark:border-indigo-800/30 shadow-sm space-y-2">
-                    <flux:input wire:model="newTaskTitle" placeholder="Judul task baru..." wire:keydown.enter="addTask" />
-                    <div class="flex items-center gap-2 justify-end mt-2">
-                        <flux:button wire:click="cancelAddTask" size="xs" variant="ghost">Batal</flux:button>
-                        <flux:button wire:click="addTask" size="xs" variant="primary">Tambah</flux:button>
-                    </div>
-                </div>
-            @endif
-        @endif
     </div>
 </x-kanban.column>

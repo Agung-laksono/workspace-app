@@ -106,6 +106,49 @@
                 </flux:sidebar.item>
             </flux:sidebar.nav>
 
+            {{-- Compact Icon Grid: Dark/Light Theme & Fullscreen --}}
+            <div x-data="{
+                    isBrowserFullscreen: !!(document.fullscreenElement || document.webkitFullscreenElement),
+                    toggleFullscreen() {
+                        const docEl = document.documentElement;
+                        if (!(document.fullscreenElement || document.webkitFullscreenElement)) {
+                            const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+                            if (req) Promise.resolve(req.call(docEl)).catch(() => {});
+                        } else {
+                            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                            if (exit) Promise.resolve(exit.call(document)).catch(() => {});
+                        }
+                    }
+                 }"
+                 @fullscreenchange.document="isBrowserFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement)"
+                 @webkitfullscreenchange.document="isBrowserFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement)"
+                 class="px-1.5 py-1 in-data-flux-sidebar-collapsed-desktop:px-0">
+                <div class="grid grid-cols-2 gap-1.5 in-data-flux-sidebar-collapsed-desktop:grid-cols-1">
+                    <flux:tooltip content="Mode Gelap / Terang" position="top">
+                        <button type="button"
+                                @click="$flux.appearance = $flux.dark ? 'light' : 'dark'"
+                                :aria-label="$flux.dark ? 'Ganti ke Mode Terang' : 'Ganti ke Mode Gelap'"
+                                :title="$flux.dark ? 'Ganti ke Mode Terang' : 'Ganti ke Mode Gelap'"
+                                class="inline-flex items-center justify-center h-9 w-full rounded-lg border border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 hover:bg-zinc-100 dark:bg-zinc-800/60 dark:hover:bg-zinc-800 text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer">
+                            <flux:icon.sun x-show="$flux.dark" class="size-4 text-amber-400" x-cloak />
+                            <flux:icon.moon x-show="!$flux.dark" class="size-4 text-indigo-500" />
+                        </button>
+                    </flux:tooltip>
+
+                    <flux:tooltip content="Layar Penuh (Fullscreen)" position="top">
+                        <button type="button"
+                                @click="toggleFullscreen()"
+                                :aria-label="isBrowserFullscreen ? 'Keluar Layar Penuh' : 'Masuk Layar Penuh'"
+                                :title="isBrowserFullscreen ? 'Keluar Layar Penuh' : 'Masuk Layar Penuh'"
+                                :class="isBrowserFullscreen ? 'border-indigo-200 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300' : 'border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 hover:bg-zinc-100 dark:bg-zinc-800/60 dark:hover:bg-zinc-800 text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white'"
+                                class="inline-flex items-center justify-center h-9 w-full rounded-lg border transition-colors cursor-pointer">
+                            <flux:icon.arrows-pointing-out x-show="!isBrowserFullscreen" class="size-4" />
+                            <flux:icon.arrows-pointing-in x-show="isBrowserFullscreen" class="size-4" x-cloak />
+                        </button>
+                    </flux:tooltip>
+                </div>
+            </div>
+
             <!-- Desktop User Menu -->
             <flux:dropdown position="top" align="start">
                 <flux:sidebar.profile

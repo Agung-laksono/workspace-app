@@ -2116,19 +2116,6 @@ new #[Lazy] class extends Component {
             </div>
 
             <div class="prose prose-sm dark:prose-invert max-w-none prose-indigo p-4 bg-zinc-50 dark:bg-zinc-800/50 rounded-xl border border-zinc-200 dark:border-zinc-700/50 rich-text-content">
-                <style>
-                    .rich-text-content h1 { font-size: 1.5em; font-weight: 700; margin-top: 1em; margin-bottom: 0.5em; }
-                    .rich-text-content h2 { font-size: 1.25em; font-weight: 600; margin-top: 1em; margin-bottom: 0.5em; }
-                    .rich-text-content h3 { font-size: 1.125em; font-weight: 600; margin-top: 1em; margin-bottom: 0.5em; }
-                    .rich-text-content p { margin-bottom: 0.75em; }
-                    .rich-text-content ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 0.75em; }
-                    .rich-text-content ol { list-style-type: decimal; padding-left: 1.5em; margin-bottom: 0.75em; }
-                    .rich-text-content blockquote { border-left: 4px solid #e5e7eb; padding-left: 1em; color: #6b7280; font-style: italic; margin-bottom: 0.75em; }
-                    .dark .rich-text-content blockquote { border-color: #374151; color: #9ca3af; }
-                    .rich-text-content a { color: #3b82f6; text-decoration: underline; }
-                    .rich-text-content strong { font-weight: 700; }
-                    .rich-text-content *:last-child { margin-bottom: 0; }
-                </style>
                 @if(!empty($workspace->description))
                     {!! $workspace->description !!}
                 @else

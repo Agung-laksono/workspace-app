@@ -180,6 +180,7 @@ function registerAppAlpineComponents() {
         _isEditorInitialized: false,
         _isInitializing: false,
         _resizeObserver: null,
+        _auxObserver: null,
         editorLoading: false,
 
         init() {
@@ -197,11 +198,36 @@ function registerAppAlpineComponents() {
             });
         },
 
+        _cleanupAuxObserver() {
+            if (this._auxObserver) {
+                this._auxObserver.disconnect();
+                this._auxObserver = null;
+            }
+        },
+
+        _adoptModalAuxSinks(modalEl) {
+            if (!modalEl || !modalEl.isConnected) return;
+
+            let aux = modalEl.querySelector(':scope > .tinymce-aux-host');
+            if (!aux) {
+                aux = document.createElement('div');
+                aux.className = 'tinymce-aux-host';
+                modalEl.appendChild(aux);
+            }
+
+            document.querySelectorAll('body > .tox-tinymce-aux, body > .tox-silver-sink').forEach((sink) => {
+                if (sink.parentElement !== aux) {
+                    aux.appendChild(sink);
+                }
+            });
+        },
+
         destroy() {
             if (this._resizeObserver) {
                 this._resizeObserver.disconnect();
                 this._resizeObserver = null;
             }
+            this._cleanupAuxObserver();
             if (this._activeEditorInstance && window.tinymce) {
                 window.tinymce.remove(this._activeEditorInstance);
             }
@@ -248,6 +274,7 @@ function registerAppAlpineComponents() {
                         self._isEditorInitialized = false;
                         self._isInitializing = false;
                         self.editorLoading = false;
+                        self._cleanupAuxObserver();
                         if (self._activeEditorInstance && window.tinymce) {
                             try { window.tinymce.remove(self._activeEditorInstance); } catch (e) {}
                         }
@@ -269,16 +296,33 @@ function registerAppAlpineComponents() {
             }
             this.editorLoading = true;
 
-            const modalAux = this.$el.closest('[data-rich-editor-modal]')?.querySelector(':scope > .tinymce-aux-host');
+            const modalEl = this.$el.closest('[data-rich-editor-modal], dialog');
+            const modalAux = modalEl?.querySelector(':scope > .tinymce-aux-host');
             let aux = modalAux;
             if (!aux) {
-                const wireSafeHost = this.$el.closest('[wire\\:ignore]') || this.$el;
-                aux = wireSafeHost.querySelector(':scope > .tinymce-aux-host');
+                const hostParent = modalEl || this.$el.closest('[wire\\:ignore]') || this.$el;
+                aux = hostParent.querySelector(':scope > .tinymce-aux-host');
                 if (!aux) {
                     aux = document.createElement('div');
                     aux.className = 'tinymce-aux-host';
-                    wireSafeHost.appendChild(aux);
+                    hostParent.appendChild(aux);
                 }
+            }
+
+            this._cleanupAuxObserver();
+            if (modalEl) {
+                this._adoptModalAuxSinks(modalEl);
+                this._auxObserver = new MutationObserver((mutations) => {
+                    for (const m of mutations) {
+                        for (const node of m.addedNodes) {
+                            if (node.nodeType === 1 && (node.classList.contains('tox-tinymce-aux') || node.classList.contains('tox-silver-sink'))) {
+                                this._adoptModalAuxSinks(modalEl);
+                                return;
+                            }
+                        }
+                    }
+                });
+                this._auxObserver.observe(document.body, { childList: true });
             }
 
             this.loadTinyMCE((loaded) => {
@@ -356,6 +400,9 @@ function registerAppAlpineComponents() {
                                 self._activeEditorInstance = editor;
                                 editor.setContent(self.value || '');
                                 self.editorLoading = false;
+                                if (modalEl) {
+                                    self._adoptModalAuxSinks(modalEl);
+                                }
                                 requestAnimationFrame(() => {
                                     requestAnimationFrame(() => {
                                         editor.fire('ResizeWindow');
@@ -363,7 +410,7 @@ function registerAppAlpineComponents() {
                                 });
                             });
 
-                            editor.on('change keyup paste undo redo', () => {
+                            editor.on('change keyup paste undo redo ExecCommand SetContent blur', () => {
                                 self.isUpdating = true;
                                 self.value = editor.getContent();
                                 setTimeout(() => { self.isUpdating = false; }, 100);

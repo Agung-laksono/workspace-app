@@ -2453,11 +2453,16 @@ new class extends Component {
                      :class="isScrolled ? 'border-zinc-200 dark:border-zinc-700 shadow-[0_4px_12px_-6px_rgba(0,0,0,0.08)]' : 'border-zinc-100 dark:border-zinc-800/60'">
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
                             <div class="flex items-start sm:items-center justify-between gap-2 sm:flex-1 sm:min-w-0">
-                                <div class="flex items-start sm:items-center gap-2 sm:gap-3 flex-1 min-w-0">
-                                    {{-- Fullscreen Toggle Button --}}
-                                    <button @click="isFullscreen = !isFullscreen" class="hidden sm:block absolute left-1.5 top-3.5 p-1.5 bg-white/80 dark:bg-zinc-800/80 backdrop-blur-sm border border-zinc-200/70 dark:border-zinc-700/70 hover:bg-white dark:hover:bg-zinc-700 hover:scale-105 hover:shadow-sm text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg transition-all duration-200 opacity-0 group-hover:opacity-100" title="Toggle Fullscreen">
+                                <div class="flex items-start sm:items-center gap-2 sm:gap-2.5 flex-1 min-w-0">
+                                    {{-- Fullscreen Toggle Button (Always visible on HP, Tablet & Desktop) --}}
+                                    <button type="button"
+                                            @click="isFullscreen = !isFullscreen"
+                                            :class="isFullscreen ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700' : 'bg-zinc-100/80 dark:bg-zinc-800/80 text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 border-zinc-200/80 dark:border-zinc-700/80'"
+                                            class="inline-flex items-center justify-center p-1.5 border hover:bg-zinc-200/70 dark:hover:bg-zinc-700 rounded-lg transition-all duration-200 shrink-0 cursor-pointer shadow-2xs mt-0.5 sm:mt-0"
+                                            :title="isFullscreen ? 'Keluar Fullscreen' : 'Mode Fullscreen'"
+                                            :aria-label="isFullscreen ? 'Keluar Fullscreen' : 'Mode Fullscreen'">
                                         <flux:icon.arrows-pointing-out x-show="!isFullscreen" class="w-4 h-4"/>
-                                        <flux:icon.arrows-pointing-in x-show="isFullscreen" class="w-4 h-4" style="display: none;"/>
+                                        <flux:icon.arrows-pointing-in x-show="isFullscreen" class="w-4 h-4" x-cloak/>
                                     </button>
 
                                     <div class="hidden sm:block p-1.5 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg border border-indigo-100 dark:border-indigo-500/20 shrink-0">
@@ -2679,13 +2684,44 @@ new class extends Component {
                 </div>
                 @endif
 
-                {{-- Main Scrollable Content --}}
-                <div x-data="{ activeTab: 'work' }"
-                     @task-loaded.window="activeTab = 'work'"
+                {{-- Main Scrollable Content (Normal single-column vs 2-grid Fullscreen on Tablet & PC) --}}
+                <div x-data="{
+                        activeTab: 'work',
+                        tabBarHeight: 44,
+                        _tabRo: null,
+                        syncTabBarHeight() {
+                            if (this.$refs.taskTabBar) {
+                                const h = Math.round(this.$refs.taskTabBar.getBoundingClientRect().height);
+                                if (h > 0) this.tabBarHeight = h;
+                            }
+                        },
+                        init() {
+                            this.$nextTick(() => {
+                                this.syncTabBarHeight();
+                                if (this.$refs.taskTabBar && window.ResizeObserver) {
+                                    this._tabRo = new ResizeObserver(() => this.syncTabBarHeight());
+                                    this._tabRo.observe(this.$refs.taskTabBar);
+                                }
+                            });
+                        },
+                        destroy() {
+                            if (this._tabRo) {
+                                this._tabRo.disconnect();
+                                this._tabRo = null;
+                            }
+                        }
+                     }"
+                     @task-loaded.window="activeTab = 'work'; $nextTick(() => syncTabBarHeight())"
+                     @resize.window="syncTabBarHeight()"
                      x-on:switch-task-tab.window="activeTab = $event.detail"
                      @focus-comment-textarea.window="activeTab = 'comments'"
-                     @scroll="isScrolled = $el.scrollTop > 8"
-                     class="flex-1 min-h-0 space-y-3 sm:space-y-8 overflow-y-auto px-3 sm:px-6 pb-4 sm:pb-0 custom-scrollbar">
+                     @scroll="if (!isFullscreen) isScrolled = $el.scrollTop > 8"
+                     :class="isFullscreen ? 'flex-1 min-h-0 overflow-y-auto sm:overflow-hidden px-3 sm:px-0 pb-4 sm:pb-0 sm:flex sm:flex-col custom-scrollbar' : 'flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 pb-4 sm:pb-6 custom-scrollbar'">
+
+                    <div :class="isFullscreen ? 'space-y-3 sm:space-y-0 sm:grid sm:grid-cols-12 sm:flex-1 sm:min-h-0 sm:h-full' : 'space-y-3 sm:space-y-8'">
+
+                    {{-- RIGHT SIDEBAR WHEN FULLSCREEN (Metadata, KR, Dependencies) --}}
+                    <div :class="isFullscreen ? 'space-y-3 sm:space-y-5 sm:order-2 sm:col-span-5 md:col-span-5 lg:col-span-4 xl:col-span-3 sm:overflow-y-auto sm:h-full sm:border-l sm:border-zinc-200 dark:sm:border-zinc-800 sm:bg-zinc-50/70 dark:sm:bg-zinc-900/40 sm:px-4 lg:px-5 sm:py-5 custom-scrollbar' : 'space-y-3 sm:space-y-6'">
 
                     {{-- 2. Metadata (Leader Editable Controls vs Member ClickUp Compact View) --}}
                     @php
@@ -2704,9 +2740,9 @@ new class extends Component {
                     @endphp
 
                     @if($isAdminOrLeader)
-                    <div class="ml-0 sm:ml-14 pt-2 sm:pt-4 grid grid-cols-2 sm:flex sm:flex-wrap gap-x-2.5 gap-y-2 sm:gap-8">
+                    <div :class="isFullscreen ? 'ml-0 pt-0 grid grid-cols-2 sm:gap-x-3 sm:gap-y-3.5 gap-x-2.5 gap-y-2' : 'ml-0 sm:ml-14 pt-2 sm:pt-4 grid grid-cols-2 sm:flex sm:flex-wrap gap-x-2.5 gap-y-2 sm:gap-8'">
                         {{-- Members --}}
-                        <div class="space-y-1 sm:space-y-2.5">
+                        <div class="space-y-1 sm:space-y-2.5" :class="isFullscreen ? 'sm:col-span-2' : ''">
                             <h3 class="text-[9px] sm:text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Assignees</h3>
                             <div class="flex items-center gap-1 sm:gap-1.5 flex-wrap">
                                 @forelse($selectedProject['assignees'] ?? [] as $assignee)
@@ -2735,7 +2771,7 @@ new class extends Component {
                         </div>
 
                         {{-- Labels --}}
-                        <div class="space-y-1 sm:space-y-2.5">
+                        <div class="space-y-1 sm:space-y-2.5" :class="isFullscreen ? 'sm:col-span-2' : ''">
                             <h3 class="text-[9px] sm:text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Labels</h3>
                             <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                                 @forelse($selectedProject['labels'] ?? [] as $label)
@@ -2785,7 +2821,7 @@ new class extends Component {
                         </div>
 
                         {{-- Platform (Multi-select, Add, Edit, & Manager/Super Admin Delete) --}}
-                        <div class="space-y-1 sm:space-y-2.5 col-span-2 sm:col-span-1" x-data="{ openPlatformMenu: false, newPlatformName: '', editingPlatformId: null, editPlatformName: '' }">
+                        <div class="space-y-1 sm:space-y-2.5" :class="isFullscreen ? 'col-span-2' : 'col-span-2 sm:col-span-1'" x-data="{ openPlatformMenu: false, newPlatformName: '', editingPlatformId: null, editPlatformName: '' }">
                             <h3 class="text-[9px] sm:text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Platform</h3>
                             <div class="relative">
                                 <button type="button"
@@ -2803,7 +2839,7 @@ new class extends Component {
                                     @endif
                                     <flux:icon.chevron-down class="w-3 h-3 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-colors ml-0.5 sm:ml-1 shrink-0" />
                                 </button>
-                                <div x-show="openPlatformMenu" @click.away="openPlatformMenu = false; editingPlatformId = null" x-cloak class="absolute left-0 top-full mt-2 z-50 w-[min(18rem,calc(100vw-2rem))] sm:w-72 p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl space-y-2">
+                                <div x-show="openPlatformMenu" @click.away="openPlatformMenu = false; editingPlatformId = null" x-cloak :class="isFullscreen ? 'left-0 sm:left-0 sm:right-0 sm:w-full min-w-[230px]' : 'left-0 w-[min(18rem,calc(100vw-2rem))] sm:w-72'" class="absolute top-full mt-2 z-50 p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl space-y-2">
                                     <div class="px-1.5 py-0.5 flex items-center justify-between">
                                         <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Pilih Multi Platform</span>
                                         <span class="text-[10px] text-zinc-400">{{ count($selectedPlatforms) }} dipilih</span>
@@ -2923,7 +2959,7 @@ new class extends Component {
                         </div>
 
                         {{-- Due Date --}}
-                        <div class="space-y-1 sm:space-y-2.5">
+                        <div class="space-y-1 sm:space-y-2.5" :class="isFullscreen ? 'sm:col-span-2' : ''">
                             <h3 class="text-[9px] sm:text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Due Date</h3>
                             <div class="relative overflow-hidden flex items-center gap-1.5 sm:gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg transition-all duration-300 shadow-sm hover:bg-zinc-200/80 dark:hover:bg-zinc-700 hover:shadow-sm cursor-pointer group">
                                 <flux:icon.calendar-days class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-zinc-400 shrink-0" />
@@ -2945,7 +2981,7 @@ new class extends Component {
                         </div>
 
                         {{-- Budget --}}
-                        <div class="space-y-1 sm:space-y-2.5" x-data="{ editingBudget: false, localBudget: {{ Js::from($selectedProject['budget'] ?? '') }} }">
+                        <div class="space-y-1 sm:space-y-2.5" :class="isFullscreen ? 'sm:col-span-2' : ''" x-data="{ editingBudget: false, localBudget: {{ Js::from($selectedProject['budget'] ?? '') }} }">
                             <h3 class="text-[9px] sm:text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest">Budget</h3>
                             <div x-show="!editingBudget" @click="editingBudget = true; $nextTick(() => $refs.budgetInput.focus())" class="flex items-center gap-1.5 sm:gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg hover:bg-zinc-200/80 dark:hover:bg-zinc-700 cursor-pointer shadow-sm">
                                 <flux:icon.banknotes class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-zinc-400 shrink-0" />
@@ -2958,6 +2994,7 @@ new class extends Component {
 
                         {{-- Estimasi Waktu (Custom manual input & edit + quick presets) --}}
                         <div class="space-y-1 sm:space-y-2.5"
+                             :class="isFullscreen ? 'sm:col-span-2' : ''"
                              wire:key="task-estimate-{{ $selectedProject['id'] ?? 'new' }}-{{ $estMin }}"
                              x-data="{
                                 openEstMenu: false,
@@ -2978,7 +3015,7 @@ new class extends Component {
                                     <flux:icon.chevron-down class="w-3 h-3 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-colors ml-0.5 shrink-0" />
                                 </button>
 
-                                <div x-show="openEstMenu" @click.away="openEstMenu = false" x-cloak class="absolute right-0 sm:left-auto top-full mt-2 z-50 w-[min(16.5rem,calc(100vw-2rem))] sm:w-64 p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl space-y-3">
+                                <div x-show="openEstMenu" @click.away="openEstMenu = false" x-cloak :class="isFullscreen ? 'left-0 sm:left-0 sm:right-0 sm:w-full min-w-[220px]' : 'right-0 sm:left-auto w-[min(16.5rem,calc(100vw-2rem))] sm:w-64'" class="absolute top-full mt-2 z-50 p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl space-y-3">
                                     <div>
                                         <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-2">Input / Edit Estimasi</div>
                                         <div class="grid grid-cols-2 gap-2">
@@ -3045,8 +3082,9 @@ new class extends Component {
                             }
                         }
                     @endphp
-                    <div class="ml-0 sm:ml-14 pt-1.5 sm:pt-4">
-                        <div class="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/30 p-2 sm:p-3.5 space-y-1.5 sm:space-y-2.5">
+                    <div :class="isFullscreen ? 'ml-0 pt-0' : 'ml-0 sm:ml-14 pt-1.5 sm:pt-4'">
+                        <div x-show="isFullscreen" x-cloak class="hidden sm:block text-[10px] font-bold uppercase tracking-widest text-zinc-400 dark:text-zinc-500 mb-2">Detail Tugas</div>
+                        <div class="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/30 p-2 sm:p-3.5 space-y-1.5 sm:space-y-2.5" :class="isFullscreen ? 'sm:bg-white dark:sm:bg-zinc-900' : ''">
                             <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
                                 {{-- Assignees Chip --}}
                                 <div class="inline-flex items-center gap-1.5 sm:gap-2 h-6 sm:h-7 px-2 sm:px-2.5 rounded-full text-[11px] sm:text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-700 dark:text-zinc-200 whitespace-nowrap shadow-2xs"
@@ -3141,7 +3179,7 @@ new class extends Component {
                         $allKrs = KeyResult::whereHas('objective', fn($q) => $q->where('workspace_id', $workspace['id']))->with('objective')->get();
                     @endphp
                     @if(count($linkedKrs) > 0 || ($isAdminOrLeader && $allKrs->isNotEmpty()))
-                    <div class="ml-0 sm:ml-14">
+                    <div :class="isFullscreen ? 'ml-0' : 'ml-0 sm:ml-14'">
                         <h3 class="text-[9px] sm:text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest mb-1.5 sm:mb-3">🎯 Key Results (OKR)</h3>
                         <div class="flex flex-wrap gap-1.5 sm:gap-2">
                             {{-- Already linked --}}
@@ -3200,7 +3238,7 @@ new class extends Component {
                         $hasAnyLinks = $outgoingLinks->isNotEmpty() || $incomingLinks->isNotEmpty();
                     @endphp
                     @if($hasAnyLinks || $isAdminOrLeader)
-                    <div class="ml-0 sm:ml-14" x-data="{ addingLinkRel: false }">
+                    <div :class="isFullscreen ? 'ml-0' : 'ml-0 sm:ml-14'">
                         <h3 class="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest mb-2.5">🔗 Dependencies</h3>
                         <div class="flex flex-wrap items-center gap-2">
                             @foreach($incomingLinks as $lnk)
@@ -3217,7 +3255,7 @@ new class extends Component {
                                         <span class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">✓</span>
                                     @endif
                                     @if($isAdminOrLeader)
-                                        <button type="button" wire:click="removeTaskLink({{ $lnk['id'] }})" class="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 transition-opacity" title="Hapus relasi">
+                                        <button type="button" wire:click="removeTaskLink({{ $lnk['id'] }})" class="opacity-100 lg:opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 transition-opacity" title="Hapus relasi">
                                             <flux:icon.x-mark class="w-3 h-3" />
                                         </button>
                                     @endif
@@ -3235,7 +3273,7 @@ new class extends Component {
                                     <span class="font-bold uppercase text-[10px]">{{ $isBlocks ? 'Memblokir:' : 'Terkait:' }}</span>
                                     <span class="font-medium">{{ $other['title'] }}</span>
                                     @if($isAdminOrLeader)
-                                        <button type="button" wire:click="removeTaskLink({{ $lnk['id'] }})" class="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 transition-opacity" title="Hapus relasi">
+                                        <button type="button" wire:click="removeTaskLink({{ $lnk['id'] }})" class="opacity-100 lg:opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 transition-opacity" title="Hapus relasi">
                                             <flux:icon.x-mark class="w-3 h-3" />
                                         </button>
                                     @endif
@@ -3244,51 +3282,21 @@ new class extends Component {
                             @endforeach
 
                             @if($isAdminOrLeader)
-                                <div class="relative">
-                                    <button type="button" @click="addingLinkRel = !addingLinkRel; if(addingLinkRel) $nextTick(() => $refs.linkSearchInput?.focus())" class="h-7 px-2.5 rounded-lg bg-zinc-100/80 hover:bg-indigo-50 dark:bg-zinc-800/80 dark:hover:bg-indigo-900/20 border-2 border-dashed border-zinc-300 dark:border-zinc-600 hover:border-indigo-400 flex items-center gap-1 text-xs text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all cursor-pointer">
-                                        <flux:icon.plus class="w-3.5 h-3.5" />
-                                        <span>Tambah Relasi</span>
-                                    </button>
-                                    <div x-show="addingLinkRel" @click.away="addingLinkRel = false" x-cloak class="absolute left-0 top-full mt-2 z-50 w-80 sm:w-96 p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl space-y-2.5">
-                                        <select wire:model="newLinkRelation" class="w-full h-8 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-2.5 text-zinc-700 dark:text-zinc-200">
-                                            <option value="blocked_by">Diblokir oleh (menunggu task ini)</option>
-                                            <option value="blocks">Memblokir (menahan task ini)</option>
-                                            <option value="relates_to">Terkait dengan</option>
-                                        </select>
-                                        <div class="relative">
-                                            <flux:icon.magnifying-glass class="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                            <input x-ref="linkSearchInput" type="text" wire:model.live.debounce.250ms="linkSearchQuery" placeholder="Cari judul tugas, platform, atau #ID..." class="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 outline-none focus:border-indigo-400" />
-                                        </div>
-                                        <div class="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-100 dark:border-zinc-800 rounded-lg">
-                                            @forelse($this->linkSearchResults as $optTask)
-                                                <button type="button"
-                                                        wire:click="addTaskLink({{ $optTask['id'] }})"
-                                                        @click="addingLinkRel = false"
-                                                        class="w-full text-left px-2.5 py-2 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors flex items-center justify-between gap-2 cursor-pointer">
-                                                    <div class="min-w-0 flex-1">
-                                                        <div class="text-xs font-semibold text-zinc-800 dark:text-zinc-200 truncate {{ $optTask['is_done'] ? 'line-through opacity-60' : '' }}">
-                                                            <span class="text-[10px] font-mono text-zinc-400 mr-1">#{{ $optTask['id'] }}</span>{{ $optTask['title'] }}
-                                                        </div>
-                                                        @if(!empty($optTask['platform']) && $optTask['platform'] !== 'General')
-                                                            <div class="text-[10px] text-zinc-400 truncate">{{ $optTask['platform'] }}</div>
-                                                        @endif
-                                                    </div>
-                                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 {{ $optTask['is_done'] ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300' }}">
-                                                        {{ $optTask['column_title'] }}
-                                                    </span>
-                                                </button>
-                                            @empty
-                                                <div class="p-4 text-center text-xs text-zinc-400">
-                                                    {{ trim($linkSearchQuery) !== '' ? 'Tidak ada tugas yang cocok.' : 'Belum ada tugas lain tersedia.' }}
-                                                </div>
-                                            @endforelse
-                                        </div>
-                                    </div>
-                                </div>
+                                <button type="button"
+                                        @click="$flux.modal('add-dependency-modal').show(); $nextTick(() => document.getElementById('dep-link-search-input')?.focus())"
+                                        class="h-7 px-2.5 rounded-lg bg-zinc-100/80 hover:bg-indigo-50 dark:bg-zinc-800/80 dark:hover:bg-indigo-900/20 border-2 border-dashed border-zinc-300 dark:border-zinc-600 hover:border-indigo-400 flex items-center gap-1 text-xs text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all cursor-pointer">
+                                    <flux:icon.plus class="w-3.5 h-3.5" />
+                                    <span>Tambah Relasi</span>
+                                </button>
                             @endif
                         </div>
                     </div>
                     @endif
+                    </div>
+
+                    {{-- LEFT MAIN WORK COLUMN WHEN FULLSCREEN (Description, Sticky Tabs, Checklist, Lampiran, Time, Komentar) --}}
+                    <div @scroll="if (isFullscreen) isScrolled = $el.scrollTop > 8"
+                         :class="isFullscreen ? 'space-y-3 sm:space-y-7 sm:order-1 sm:col-span-7 md:col-span-7 lg:col-span-8 xl:col-span-9 sm:overflow-y-auto sm:h-full sm:px-6 sm:py-5 custom-scrollbar' : 'space-y-3 sm:space-y-8'">
 
                     {{-- 3. Description --}}
                     @php
@@ -3381,22 +3389,9 @@ new class extends Component {
                                  @if($isAdminOrLeader) @click.stop="if (!isRichHtml) openPlain()" @endif>
                                 <div class="{{ $isAdminOrLeader ? 'sm:min-h-[80px]' : '' }}">
                                     <div x-ref="descBody"
+                                         @load.capture="checkDescHeight()"
                                          class="rich-text-content text-[13px] sm:text-base text-zinc-700 dark:text-zinc-200 leading-relaxed group-hover:text-zinc-900 dark:group-hover:text-white transition-colors max-w-none"
                                          :class="(!descExpanded && descOverflow) ? 'max-sm:max-h-24 max-sm:overflow-hidden' : ''">
-                                        <style>
-                                            .rich-text-content h1 { font-size: 1.5em; font-weight: 700; margin-top: 1em; margin-bottom: 0.5em; }
-                                            .rich-text-content h2 { font-size: 1.25em; font-weight: 600; margin-top: 1em; margin-bottom: 0.5em; }
-                                            .rich-text-content h3 { font-size: 1.125em; font-weight: 600; margin-top: 1em; margin-bottom: 0.5em; }
-                                            .rich-text-content p { margin-bottom: 0.75em; }
-                                            .rich-text-content ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 0.75em; }
-                                            .rich-text-content ol { list-style-type: decimal; padding-left: 1.5em; margin-bottom: 0.75em; }
-                                            .rich-text-content blockquote { border-left: 4px solid #e5e7eb; padding-left: 1em; color: #6b7280; font-style: italic; margin-bottom: 0.75em; }
-                                            .rich-text-content a { color: #3b82f6; text-decoration: underline; }
-                                            .rich-text-content strong { font-weight: 700; }
-                                            .rich-text-content img, .rich-text-content iframe, .rich-text-content video { display: inline-block; max-width: 100%; }
-                                            .rich-text-content *:last-child { margin-bottom: 0; }
-                                            .dark .rich-text-content blockquote { border-color: #374151; color: #9ca3af; }
-                                        </style>
                                         @if($selectedProject['description'])
                                             @if(strip_tags($selectedProject['description']) === $selectedProject['description'])
                                                 {!! nl2br(e($selectedProject['description'])) !!}
@@ -3451,7 +3446,7 @@ new class extends Component {
                     </div>
 
                     {{-- Tab Bar (Desktop & Mobile Sticky Compact) --}}
-                    <div class="flex sticky top-0 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-1.5 sm:py-2 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-y border-zinc-200/80 dark:border-zinc-800 items-center gap-1 sm:gap-1.5 overflow-x-auto hide-scroll">
+                    <div x-ref="taskTabBar" class="flex sticky top-0 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-1.5 sm:py-2 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-y border-zinc-200/80 dark:border-zinc-800 items-center gap-1 sm:gap-1.5 overflow-x-auto hide-scroll">
                         <button type="button"
                                 @click="activeTab = 'work'"
                                 :class="activeTab === 'work' ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'"
@@ -3514,12 +3509,13 @@ new class extends Component {
                     <div x-show="activeTab === 'work'" class="space-y-4 sm:space-y-8 pt-1 sm:pt-0 sm:pb-6">
                     {{-- 4. Checklist --}}
                     <div class="space-y-3 sm:space-y-4" x-data="{ localHideCompleted: false }">
-                        <div class="-mx-3 sm:-mx-6 px-3 sm:px-6 pt-0.5 sm:pt-1 pb-2 sm:pb-3 border-b border-zinc-100 dark:border-zinc-800">
+                        <div class="sticky top-[42px] sm:top-[46px] z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-1.5 sm:py-2.5 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-b border-zinc-200/70 dark:border-zinc-800 shadow-[0_2px_8px_-4px_rgba(0,0,0,0.06)]"
+                             :style="`top: ${tabBarHeight}px;`">
                             <div class="flex items-start gap-4">
                                 <div class="hidden sm:block mt-0.5 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm shrink-0">
                                     <flux:icon.check-circle class="w-5 h-5" />
                                 </div>
-                                <div class="flex-1 min-w-0 space-y-2 sm:space-y-3">
+                                <div class="flex-1 min-w-0 space-y-1.5 sm:space-y-2.5">
                                     <div class="flex items-center justify-between gap-2" id="checklist-section">
                                         <div class="flex items-center gap-2 min-w-0">
                                             <flux:icon.check-circle class="w-4 h-4 text-zinc-400 sm:hidden shrink-0" />
@@ -3877,6 +3873,8 @@ new class extends Component {
                     <div x-show="activeTab === 'comments'" class="pt-1 sm:pt-0">
                     @include('livewire.workspace.partials.project-activity')
                     </div>
+                    </div>
+                    </div>
                 </div>
             </div>
             @endif
@@ -3895,6 +3893,70 @@ new class extends Component {
         onCancel="showEditor = false"
         showVariable="showEditor"
     />
+
+    {{-- Add Task Dependency Modal (Anti-clipping di mode normal & fullscreen) --}}
+    <flux:modal name="add-dependency-modal" class="w-full max-w-md">
+        <div class="space-y-4">
+            <div class="border-b border-zinc-200 dark:border-zinc-700 pb-3 flex items-center justify-between gap-2">
+                <div>
+                    <h3 class="text-base sm:text-lg font-bold text-zinc-900 dark:text-white">Tambah Relasi Tugas</h3>
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Hubungkan ketergantungan atau tugas terkait di workspace ini.</p>
+                </div>
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs font-semibold text-zinc-600 dark:text-zinc-300 mb-1 block">Jenis Relasi</label>
+                    <select wire:model="newLinkRelation" class="w-full h-9 text-xs sm:text-sm font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3 text-zinc-800 dark:text-zinc-100 outline-none focus:border-indigo-400">
+                        <option value="blocked_by">Diblokir oleh (menunggu task ini)</option>
+                        <option value="blocks">Memblokir (menahan task ini)</option>
+                        <option value="relates_to">Terkait dengan</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="text-xs font-semibold text-zinc-600 dark:text-zinc-300 mb-1 block">Pilih Tugas</label>
+                    <div class="relative">
+                        <flux:icon.magnifying-glass class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input id="dep-link-search-input"
+                               type="text"
+                               wire:model.live.debounce.250ms="linkSearchQuery"
+                               placeholder="Cari judul tugas, platform, atau #ID..."
+                               class="w-full h-9 pl-9 pr-3 text-xs sm:text-sm rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-100 outline-none focus:border-indigo-400" />
+                    </div>
+                </div>
+
+                <div class="max-h-64 overflow-y-auto custom-scrollbar divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl bg-white dark:bg-zinc-900">
+                    @forelse($this->linkSearchResults as $optTask)
+                        <button type="button"
+                                wire:click="addTaskLink({{ $optTask['id'] }})"
+                                @click="$flux.modal('add-dependency-modal').close()"
+                                class="w-full text-left px-3 py-2.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors flex items-center justify-between gap-2.5 cursor-pointer">
+                            <div class="min-w-0 flex-1">
+                                <div class="text-xs sm:text-sm font-semibold text-zinc-800 dark:text-zinc-200 truncate {{ $optTask['is_done'] ? 'line-through opacity-60' : '' }}">
+                                    <span class="text-[11px] font-mono text-zinc-400 mr-1">#{{ $optTask['id'] }}</span>{{ $optTask['title'] }}
+                                </div>
+                                @if(!empty($optTask['platform']) && $optTask['platform'] !== 'General')
+                                    <div class="text-[11px] text-zinc-400 truncate mt-0.5">{{ $optTask['platform'] }}</div>
+                                @endif
+                            </div>
+                            <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold shrink-0 {{ $optTask['is_done'] ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300' }}">
+                                {{ $optTask['column_title'] }}
+                            </span>
+                        </button>
+                    @empty
+                        <div class="p-6 text-center text-xs text-zinc-400">
+                            {{ trim($linkSearchQuery) !== '' ? 'Tidak ada tugas yang cocok.' : 'Belum ada tugas lain tersedia.' }}
+                        </div>
+                    @endforelse
+                </div>
+            </div>
+
+            <div class="flex justify-end pt-1">
+                <flux:button @click="$flux.modal('add-dependency-modal').close()" variant="ghost" size="sm">Tutup</flux:button>
+            </div>
+        </div>
+    </flux:modal>
 
     {{-- Create Label Modal --}}
     <flux:modal name="create-label-modal" class="w-full max-w-sm" x-data="{ newLabelName: '', newLabelColor: '#6366f1' }">
