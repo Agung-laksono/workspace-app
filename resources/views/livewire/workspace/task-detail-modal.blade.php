@@ -2718,7 +2718,7 @@ new class extends Component {
                      @scroll="if (!isFullscreen) isScrolled = $el.scrollTop > 8"
                      :class="isFullscreen ? 'flex-1 min-h-0 overflow-y-auto sm:overflow-hidden px-3 sm:px-0 pb-4 sm:pb-0 sm:flex sm:flex-col custom-scrollbar' : 'flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 pb-4 sm:pb-6 custom-scrollbar'">
 
-                    <div :class="isFullscreen ? 'space-y-3 sm:space-y-0 sm:grid sm:grid-cols-12 sm:flex-1 sm:min-h-0 sm:h-full' : 'space-y-3 sm:space-y-8'">
+                    <div :class="isFullscreen ? 'space-y-3 sm:space-y-0 sm:grid sm:grid-cols-12 sm:grid-rows-[minmax(0,1fr)] sm:flex-1 sm:min-h-0 sm:h-full' : 'space-y-3 sm:space-y-8'">
 
                     {{-- RIGHT SIDEBAR WHEN FULLSCREEN (Metadata, KR, Dependencies) --}}
                     <div :class="isFullscreen ? 'space-y-3 sm:space-y-5 sm:order-2 sm:col-span-5 md:col-span-5 lg:col-span-4 xl:col-span-3 sm:overflow-y-auto sm:h-full sm:border-l sm:border-zinc-200 dark:sm:border-zinc-800 sm:bg-zinc-50/70 dark:sm:bg-zinc-900/40 sm:px-4 lg:px-5 sm:py-5 custom-scrollbar' : 'space-y-3 sm:space-y-6'">
@@ -3296,7 +3296,7 @@ new class extends Component {
 
                     {{-- LEFT MAIN WORK COLUMN WHEN FULLSCREEN (Description, Sticky Tabs, Checklist, Lampiran, Time, Komentar) --}}
                     <div @scroll="if (isFullscreen) isScrolled = $el.scrollTop > 8"
-                         :class="isFullscreen ? 'space-y-3 sm:space-y-7 sm:order-1 sm:col-span-7 md:col-span-7 lg:col-span-8 xl:col-span-9 sm:overflow-y-auto sm:h-full sm:px-6 sm:py-5 custom-scrollbar' : 'space-y-3 sm:space-y-8'">
+                         :class="isFullscreen ? 'space-y-3 sm:space-y-4 sm:order-1 sm:col-span-7 md:col-span-7 lg:col-span-8 xl:col-span-9 sm:overflow-y-auto sm:h-full sm:min-h-0 sm:px-6 sm:pt-0 sm:pb-5 custom-scrollbar' : 'space-y-3 sm:space-y-5'">
 
                     {{-- 3. Description --}}
                     @php
@@ -3304,6 +3304,7 @@ new class extends Component {
                         $isPlainDesc = $currentDesc === '' || strip_tags($currentDesc) === $currentDesc;
                     @endphp
                     <div class="flex items-start gap-4"
+                         :class="isFullscreen ? 'sm:pt-4' : ''"
                          wire:key="task-desc-{{ $selectedProject['id'] ?? 'new' }}-{{ md5($currentDesc) }}"
                          x-data="{
                              editingPlain: false,
@@ -3446,7 +3447,9 @@ new class extends Component {
                     </div>
 
                     {{-- Tab Bar (Desktop & Mobile Sticky Compact) --}}
-                    <div x-ref="taskTabBar" class="flex sticky top-0 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-1.5 sm:py-2 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-y border-zinc-200/80 dark:border-zinc-800 items-center gap-1 sm:gap-1.5 overflow-x-auto hide-scroll">
+                    <div x-ref="taskTabBar"
+                         :class="isScrolled ? 'border-b border-zinc-200/80 dark:border-zinc-800' : 'border-y border-zinc-200/80 dark:border-zinc-800'"
+                         class="flex sticky top-0 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-1.5 sm:py-2 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm items-center gap-1 sm:gap-1.5 overflow-x-auto hide-scroll">
                         <button type="button"
                                 @click="activeTab = 'work'"
                                 :class="activeTab === 'work' ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'"
