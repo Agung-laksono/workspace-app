@@ -44,6 +44,46 @@ class Task extends Model
         };
     }
 
+    /**
+     * Parse comma-separated platform names into a clean list of unique non-default entries.
+     *
+     * @return array<int, string>
+     */
+    public static function parsePlatforms(?string $platform): array
+    {
+        if ($platform === null || trim($platform) === '') {
+            return [];
+        }
+
+        $items = [];
+        $seen = [];
+        foreach (explode(',', $platform) as $part) {
+            $trimmed = trim($part);
+            if ($trimmed === '' || strcasecmp($trimmed, 'General') === 0) {
+                continue;
+            }
+            $key = mb_strtolower($trimmed);
+            if (! isset($seen[$key])) {
+                $seen[$key] = true;
+                $items[] = $trimmed;
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * Format a list of platform names into a stored comma-separated string.
+     *
+     * @param  array<int, string>  $platforms
+     */
+    public static function formatPlatforms(array $platforms): ?string
+    {
+        $clean = static::parsePlatforms(implode(', ', $platforms));
+
+        return empty($clean) ? null : implode(', ', $clean);
+    }
+
     public function recalculateLinkedKeyResults(): void
     {
         $this->load('keyResults.objective');

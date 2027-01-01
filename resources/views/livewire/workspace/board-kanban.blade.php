@@ -352,7 +352,7 @@ new #[Lazy] class extends Component {
             'subtasks:id,task_id,is_completed', 
             'assignees:id,name,avatar',
             'labels:id,name,color',
-            'timeLogs:id,task_id,duration_minutes,end_time',
+            'timeLogs:id,task_id,user_id,start_time,end_time,duration_minutes',
             'linkedFrom:id,from_project_id,to_project_id,relation_type',
             'linkedFrom.fromProject:id,title,completed_at,workspace_column_id',
             'linkedFrom.fromProject.workspaceColumn:id,type',

@@ -21,6 +21,13 @@ class Workspace extends Model
         'is_active' => 'boolean',
     ];
 
+    protected static function booted(): void
+    {
+        static::created(function (Workspace $workspace) {
+            TaskPlatform::seedDefaultsForWorkspace($workspace->id);
+        });
+    }
+
     public function owner()
     {
         return $this->belongsTo(User::class, 'owner_id');
@@ -39,6 +46,11 @@ class Workspace extends Model
     public function labels()
     {
         return $this->hasMany(TaskLabel::class);
+    }
+
+    public function platforms()
+    {
+        return $this->hasMany(TaskPlatform::class)->orderBy('name');
     }
 
     public function users()

@@ -11,6 +11,7 @@ class TaskSubtask extends Model
 
     protected $fillable = [
         'task_id',
+        'created_by',
         'parent_id',
         'position',
         'title',
@@ -30,6 +31,11 @@ class TaskSubtask extends Model
     public function project()
     {
         return $this->belongsTo(Task::class, 'task_id');
+    }
+
+    public function creator()
+    {
+        return $this->belongsTo(User::class, 'created_by');
     }
 
     public function assignee()

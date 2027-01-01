@@ -84,9 +84,82 @@ window.initSubtaskSortable = function (el, wire, canEdit) {
     });
 };
 
+window.liveTaskTimer = function (startMs = null, serverNowMs = null, baseMinutes = 0) {
+    return {
+        startMs: startMs ? Number(startMs) : null,
+        offsetMs: serverNowMs ? (Date.now() - Number(serverNowMs)) : 0,
+        baseMinutes: Number(baseMinutes || 0),
+        elapsedSeconds: 0,
+        _interval: null,
+        _onVisible: null,
+
+        init() {
+            this.tick();
+            if (!this.startMs) return;
+
+            this._interval = setInterval(() => this.tick(), 1000);
+            this._onVisible = () => {
+                if (document.visibilityState === 'visible') this.tick();
+            };
+            document.addEventListener('visibilitychange', this._onVisible);
+        },
+
+        destroy() {
+            if (this._interval) {
+                clearInterval(this._interval);
+                this._interval = null;
+            }
+            if (this._onVisible) {
+                document.removeEventListener('visibilitychange', this._onVisible);
+                this._onVisible = null;
+            }
+        },
+
+        tick() {
+            if (!this.startMs) {
+                this.elapsedSeconds = 0;
+                return;
+            }
+            const nowSynced = Date.now() - this.offsetMs;
+            this.elapsedSeconds = Math.max(0, Math.floor((nowSynced - this.startMs) / 1000));
+        },
+
+        shortClock() {
+            const total = this.elapsedSeconds;
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            const pad = (n) => String(n).padStart(2, '0');
+            return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+        },
+
+        fullClock() {
+            const total = this.elapsedSeconds;
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            const pad = (n) => String(n).padStart(2, '0');
+            return `${pad(h)}:${pad(m)}:${pad(s)}`;
+        },
+
+        totalSummary() {
+            const totalSec = Math.max(0, (this.baseMinutes * 60) + this.elapsedSeconds);
+            if (totalSec === 0) return '0m';
+            const h = Math.floor(totalSec / 3600);
+            const m = Math.floor((totalSec % 3600) / 60);
+            const s = totalSec % 60;
+            if (h > 0) return `${h}j ${m}m`;
+            if (m > 0) return this.startMs ? `${m}m ${s}d` : `${m}m`;
+            return `${s}d`;
+        }
+    };
+};
+
 function registerAppAlpineComponents() {
     if (!window.Alpine || window.__appAlpineRegistered) return;
     window.__appAlpineRegistered = true;
+
+    window.Alpine.data('liveTaskTimer', window.liveTaskTimer);
 
     window.Alpine.data('richEditorComponent', ({ value, height = '400px', uploadUrl = '/media/upload', listUrl = '/media/list', deleteUrl = '/media/delete' }) => ({
         value,

@@ -32,6 +32,7 @@ class BackupService
         'user_workspace',
         'workspace_columns',
         'task_labels',
+        'task_platforms',
         'tasks',
         'task_label',
         'task_assignee',

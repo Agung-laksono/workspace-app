@@ -88,7 +88,9 @@
                     $blocker = $lnk['from_project'] ?? null;
                     return $blocker && empty($blocker['completed_at']) && (($blocker['workspace_column']['type'] ?? 'normal') !== 'done');
                 });
-                $loggedMinutes = (int) collect($project['time_logs'] ?? [])->sum('duration_minutes');
+                $timeLogsCol = collect($project['time_logs'] ?? []);
+                $loggedMinutes = (int) $timeLogsCol->whereNotNull('end_time')->sum('duration_minutes');
+                $cardActiveTimer = $timeLogsCol->first(fn ($l) => (int) ($l['user_id'] ?? 0) === (int) auth()->id() && empty($l['end_time']) && !empty($l['start_time']));
             @endphp
             <div x-data="{
                     inlineToast: null,
@@ -114,7 +116,7 @@
                  data-update-time="{{ $project['last_significant_update_at'] ?? '' }}"
                  @click="$flux.modal('task-detail').show(); window.dispatchEvent(new CustomEvent('task-loading')); Livewire.dispatch('open-task-modal', { taskId: {{ $project['id'] }}, columns: {{ json_encode($columns) }} })"
                  data-id="{{ $project['id'] }}"
-                 class="bg-white dark:bg-zinc-900 rounded-lg p-2.5 shadow-sm border border-zinc-200 dark:border-zinc-800 group relative {{ $canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer' }} hover:bg-zinc-50 dark:hover:bg-zinc-800/80 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md {{ $canDrag ? 'is-draggable' : '' }} {{ $hasUnreadUpdate ? 'animate-card-shake' : '' }}"
+                 class="bg-white dark:bg-zinc-900 rounded-lg p-2 sm:p-2.5 shadow-sm border border-zinc-200 dark:border-zinc-800 group relative {{ $canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer' }} hover:bg-zinc-50 dark:hover:bg-zinc-800/80 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md {{ $canDrag ? 'is-draggable' : '' }} {{ $hasUnreadUpdate ? 'animate-card-shake' : '' }}"
                  style="{{ $borderColor ? 'border-left: 4px solid ' . $borderColor . ';' : '' }}">
 
                 {{-- Inline Toast Overlay --}}
@@ -154,7 +156,8 @@
                 @php
                     $hasLabels = !empty($project['labels']);
                     $hasPriority = !empty($priorityConfig['label']);
-                    $hasPlatform = !empty($project['platform']) && $project['platform'] !== 'General';
+                    $platforms = \App\Models\Task::parsePlatforms($project['platform'] ?? null);
+                    $hasPlatform = !empty($platforms);
                     $hasTags = $hasLabels || $hasPriority || $hasPlatform;
 
                     // Deadline countdown
@@ -235,7 +238,9 @@
                         </span>
                     @endif
                     @if($hasPlatform)
-                        <span class="inline-flex items-center rounded-md bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700 dark:text-zinc-300 ring-1 ring-inset ring-zinc-500/20">{{ $project['platform'] }}</span>
+                        @foreach($platforms as $platName)
+                            <span class="inline-flex items-center rounded-md bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700 dark:text-zinc-300 ring-1 ring-inset ring-zinc-500/20">{{ $platName }}</span>
+                        @endforeach
                     @endif
                     @if($hasLabels)
                         @foreach($project['labels'] as $label)
@@ -292,8 +297,16 @@
                         </span>
                         @endif
 
-                        {{-- Time logged --}}
-                        @if($loggedMinutes > 0)
+                        {{-- Time logged / Live Timer --}}
+                        @if($cardActiveTimer)
+                        <span wire:key="card-timer-{{ $project['id'] }}-{{ $cardActiveTimer['id'] }}"
+                              x-data="liveTaskTimer({{ \Carbon\Carbon::parse($cardActiveTimer['start_time'])->getTimestampMs() }}, {{ now()->getTimestampMs() }}, {{ $loggedMinutes }})"
+                              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border border-rose-200/80 dark:border-rose-800/60 text-[10px] font-bold tabular-nums font-mono"
+                              title="Timer sedang berjalan">
+                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
+                            <span x-text="shortClock()">00:00</span>
+                        </span>
+                        @elseif($loggedMinutes > 0)
                         <span class="flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-medium tabular-nums" title="Total waktu tercatat">
                             <flux:icon.clock class="w-3 h-3"/>
                             {{ $loggedMinutes >= 60 ? intdiv($loggedMinutes, 60) . 'j' : $loggedMinutes . 'm' }}

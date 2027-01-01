@@ -73,7 +73,9 @@
                             ];
                             $subTotal = count($project['subtasks'] ?? []);
                             $subDone = collect($project['subtasks'] ?? [])->where('is_completed', true)->count();
-                            $loggedMin = (int) collect($project['time_logs'] ?? [])->sum('duration_minutes');
+                            $tableLogs = collect($project['time_logs'] ?? []);
+                            $loggedMin = (int) $tableLogs->whereNotNull('end_time')->sum('duration_minutes');
+                            $tableActiveTimer = $tableLogs->first(fn ($l) => (int) ($l['user_id'] ?? 0) === (int) auth()->id() && empty($l['end_time']) && !empty($l['start_time']));
                             $isOverdue = !empty($project['due_date']) && empty($project['completed_at']) && \Carbon\Carbon::parse($project['due_date'])->endOfDay()->isPast();
                         @endphp
                         <tr class="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors cursor-pointer"
@@ -84,11 +86,11 @@
                             </td>
                             @endif
                             <td class="p-3 font-semibold text-zinc-900 dark:text-zinc-100">
-                                <div class="flex items-center gap-2">
+                                <div class="flex items-center gap-1.5 flex-wrap">
                                     <span class="truncate max-w-xs">{{ $project['title'] }}</span>
-                                    @if(!empty($project['platform']) && $project['platform'] !== 'General')
-                                        <span class="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-[10px] font-medium text-zinc-500">{{ $project['platform'] }}</span>
-                                    @endif
+                                    @foreach(\App\Models\Task::parsePlatforms($project['platform'] ?? null) as $platName)
+                                        <span class="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-[10px] font-medium text-zinc-500">{{ $platName }}</span>
+                                    @endforeach
                                 </div>
                             </td>
                             <td class="p-3">
@@ -123,7 +125,16 @@
                                 @endif
                             </td>
                             <td class="p-3 text-right text-xs text-zinc-600 dark:text-zinc-300 tabular-nums">
-                                {{ $loggedMin > 0 ? intdiv($loggedMin, 60) . 'j ' . ($loggedMin % 60) . 'm' : '-' }}
+                                @if($tableActiveTimer)
+                                    <span wire:key="table-timer-{{ $project['id'] }}-{{ $tableActiveTimer['id'] }}"
+                                          x-data="liveTaskTimer({{ \Carbon\Carbon::parse($tableActiveTimer['start_time'])->getTimestampMs() }}, {{ now()->getTimestampMs() }}, {{ $loggedMin }})"
+                                          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 font-bold font-mono text-[11px]">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
+                                        <span x-text="shortClock()">00:00</span>
+                                    </span>
+                                @else
+                                    {{ $loggedMin > 0 ? intdiv($loggedMin, 60) . 'j ' . ($loggedMin % 60) . 'm' : '-' }}
+                                @endif
                             </td>
                         </tr>
                     @empty

@@ -17,21 +17,25 @@
     $currentLevelHover = $levelHoverClasses[$level] ?? 'lg:opacity-0 group-hover/lvl5:opacity-100';
 @endphp
 @foreach($subtasks as $subtask)
+    @php
+        $canManageItem = ($isAdminOrLeader ?? false)
+            || (($isOwner ?? false) && !empty($subtask['created_by']) && (int) $subtask['created_by'] === (int) auth()->id());
+    @endphp
     <div wire:key="subtask-{{ $subtask['id'] }}" 
          id="subtask-{{ $subtask['id'] }}"
          data-subtask-id="{{ $subtask['id'] }}"
          x-show="!(localHideCompleted && {{ $subtask['is_completed'] ? 'true' : 'false' }})"
-         class="{{ $currentLevelGroup }} relative py-1.5 transition-all duration-300">
+         class="{{ $currentLevelGroup }} relative py-1 sm:py-1.5 transition-all duration-300">
         
         {{-- Curved Connector for this child --}}
         @if($level > 1)
-            <div class="absolute left-[-23px] top-[-8px] w-[23px] h-[26px] border-l-[2px] border-b-[2px] border-zinc-200 dark:border-zinc-700/80 rounded-bl-[12px] z-0 pointer-events-none"></div>
+            <div class="absolute left-[-15px] sm:left-[-23px] top-[-8px] w-[15px] sm:w-[23px] h-[24px] sm:h-[26px] border-l-[2px] border-b-[2px] border-zinc-200 dark:border-zinc-700/80 rounded-bl-[10px] sm:rounded-bl-[12px] z-0 pointer-events-none"></div>
         @endif
         
-        <div class="group/row flex items-start gap-3 relative z-10 rounded-lg px-2 py-1 -mx-2 -my-1 hover:bg-zinc-100/90 dark:hover:bg-zinc-800/70 transition-colors duration-150">
+        <div class="group/row flex items-start gap-2 sm:gap-3 relative z-10 rounded-lg px-1.5 sm:px-2 py-0.5 sm:py-1 -mx-1.5 sm:-mx-2 -my-0.5 sm:-my-1 hover:bg-zinc-100/90 dark:hover:bg-zinc-800/70 transition-colors duration-150">
             {{-- Checkbox --}}
             <div class="pt-0.5 relative flex items-center justify-center shrink-0 z-20">
-                <label class="relative flex items-center justify-center {{ ($isOwner ?? false) ? 'cursor-pointer group/cb' : 'cursor-not-allowed opacity-80' }} w-5 h-5">
+                <label class="relative flex items-center justify-center {{ ($isOwner ?? false) ? 'cursor-pointer group/cb' : 'cursor-not-allowed opacity-80' }} w-4 h-4 sm:w-5 sm:h-5">
                     <input
                         type="checkbox"
                         @if($isOwner ?? false) wire:click="toggleSubtask({{ $subtask['id'] }})" @else disabled @endif
@@ -68,10 +72,10 @@
                 <div class="flex items-center justify-between group/text mt-0.5">
                     
                     {{-- Display Mode --}}
-                    <span x-show="!editing" class="{{ ($isOwner ?? false) ? 'subtask-drag-handle cursor-grab active:cursor-grabbing' : '' }} text-[15px] break-words {{ $subtask['is_completed'] ? 'text-zinc-400 dark:text-zinc-500' : 'font-medium text-zinc-700 dark:text-zinc-200' }} transition-colors duration-300 relative leading-tight">
+                    <span x-show="!editing" class="{{ $canManageItem ? 'subtask-drag-handle cursor-grab active:cursor-grabbing' : '' }} text-[13.5px] sm:text-[15px] break-words {{ $subtask['is_completed'] ? 'text-zinc-400 dark:text-zinc-500' : 'font-medium text-zinc-700 dark:text-zinc-200' }} transition-colors duration-300 relative leading-tight">
                         <span class="relative select-none flex items-center group/title">
                             <span>{{ $subtask['title'] }}</span>
-                            @if($isOwner ?? false)
+                            @if($canManageItem)
                             <button @click="editing = true; $nextTick(() => $refs.editInput.focus())" class="ml-1.5 opacity-100 lg:opacity-0 group-hover/title:opacity-100 transition-opacity text-zinc-400 hover:text-indigo-500 focus:outline-none">
                                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
                             </button>
@@ -81,9 +85,11 @@
                     </span>
 
                     {{-- Edit Mode --}}
+                    @if($canManageItem)
                     <div x-show="editing" style="display: none;" class="flex-1 mr-2">
                         <input x-ref="editInput" type="text" x-model="editTitle" @keydown.enter="saveRename()" @keydown.escape="editing = false; editTitle = originalTitle" @blur="saveRename()" class="w-full text-[14px] bg-white dark:bg-zinc-800 border-zinc-300 dark:border-zinc-600 rounded-md shadow-sm focus:border-indigo-500 focus:ring-indigo-500 py-0.5 px-2 outline-none dark:text-white">
                     </div>
+                    @endif
                     <div class="opacity-100 lg:opacity-0 group-hover/row:opacity-100 transition-opacity shrink-0 ml-2 flex items-center gap-1">
                         {{-- Subtask Assignee & Due Date quick badges/pickers (Leader/Admin only) --}}
                         @if($isAdminOrLeader ?? false)
@@ -127,7 +133,7 @@
                                     <flux:menu.item wire:click="setReference('checklist', 'subtask-{{ $subtask['id'] }}', {{ Js::from($subtask['title']) }})" class="!px-2 !py-1 text-xs">
                                         <div class="flex items-center gap-1.5 text-zinc-500"><flux:icon.chat-bubble-bottom-center-text class="w-3.5 h-3.5" /> Quote</div>
                                     </flux:menu.item>
-                                    @if($isOwner ?? false)
+                                    @if($canManageItem)
                                         <flux:menu.item wire:click="duplicateSubtask({{ $subtask['id'] }})" class="!px-2 !py-1 text-xs">
                                             <div class="flex items-center gap-1.5 text-indigo-500"><flux:icon.document-duplicate class="w-3.5 h-3.5" /> Copy</div>
                                         </flux:menu.item>
@@ -145,7 +151,7 @@
                                 <flux:icon.chat-bubble-bottom-center-text class="w-3.5 h-3.5 lg:hidden" />
                                 <span class="hidden lg:inline">Quote</span>
                             </flux:button>
-                            @if($isOwner ?? false)
+                            @if($canManageItem)
                                 <flux:button variant="ghost" size="xs" wire:click="duplicateSubtask({{ $subtask['id'] }})" class="text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 h-6 px-1.5 lg:px-2 rounded-lg transition-colors">
                                     <flux:icon.document-duplicate class="w-3.5 h-3.5 lg:hidden" />
                                     <span class="hidden lg:inline">Copy</span>
@@ -195,11 +201,11 @@
         
         {{-- Nested Children Container (Outside of flex-1 to guarantee alignment) --}}
         @if((isset($subtask['children']) && count($subtask['children']) > 0) || (($isOwner ?? false) && $level < 5))
-            <div class="relative mt-1">
+            <div class="relative mt-0.5 sm:mt-1">
                 {{-- Continuous Vertical Guide Line for this level --}}
-                <div class="absolute left-[9px] top-[-8px] bottom-[28px] w-[2px] bg-zinc-200 dark:bg-zinc-700/80 z-0"></div>
+                <div class="absolute left-[7px] sm:left-[9px] top-[-8px] bottom-[26px] sm:bottom-[28px] w-[2px] bg-zinc-200 dark:bg-zinc-700/80 z-0"></div>
                 
-                <div class="pl-8 space-y-0.5"
+                <div class="pl-5 sm:pl-8 space-y-0.5"
                      data-parent-id="{{ $subtask['id'] }}"
                      x-data="{
                         init() {
@@ -214,7 +220,7 @@
                     @if(($isOwner ?? false) && $level < 5)
                         <div class="relative py-1" x-data="{ isAdding: false, title: '', isSaving: false }">
                             {{-- Curved Connector for Add button --}}
-                            <div class="absolute left-[-23px] top-[-8px] w-[23px] h-[24px] border-l-[2px] border-b-[2px] border-zinc-200 dark:border-zinc-700/80 rounded-bl-[12px] z-0 pointer-events-none"></div>
+                            <div class="absolute left-[-15px] sm:left-[-23px] top-[-8px] w-[15px] sm:w-[23px] h-[22px] sm:h-[24px] border-l-[2px] border-b-[2px] border-zinc-200 dark:border-zinc-700/80 rounded-bl-[10px] sm:rounded-bl-[12px] z-0 pointer-events-none"></div>
                             
                             <div x-show="!isAdding" class="opacity-100 {{ $currentLevelHover }} transition-opacity relative z-10">
                                 <button type="button" @click="isAdding = true; $nextTick(() => $refs.newSubtaskInput.focus())" class="text-xs font-semibold text-zinc-400 hover:text-indigo-500 dark:text-zinc-500 dark:hover:text-indigo-400 flex items-center gap-1.5 py-1 px-1.5 rounded-lg hover:bg-indigo-50/50 dark:hover:bg-indigo-500/10 transition-colors border border-transparent hover:border-indigo-100 dark:hover:border-indigo-500/20">

@@ -10,12 +10,12 @@
 <div x-data="{ collapsed: $persist({{ $defaultCollapsed ? 'true' : 'false' }}).as('kanban-col-{{ $componentId }}-{{ $statusKey }}-user-{{ auth()->id() }}') }"
      style="height: 100%; display: flex; flex-direction: column;"
      class="flex-shrink-0 rounded-xl transition-all duration-300 snap-center bg-transparent"
-     :class="(collapsed ? 'w-16 cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800/80' : 'w-80')"
+     :class="(collapsed ? 'w-12 sm:w-16 cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800/80' : 'w-[84vw] max-w-[320px] sm:w-80')"
      @click="if(collapsed) collapsed = false"
      wire:key="kanban-column-{{ $componentId }}-{{ $statusKey }}">
     
     {{-- Column Header --}}
-    <div class="px-4 py-1.5 lg:py-4 flex justify-between items-center rounded-t-xl transition-all duration-300 {{ $canDragColumn ? 'column-header-handle cursor-grab active:cursor-grabbing' : '' }}"
+    <div class="px-2.5 sm:px-4 py-1.5 lg:py-4 flex justify-between items-center rounded-t-xl transition-all duration-300 {{ $canDragColumn ? 'column-header-handle cursor-grab active:cursor-grabbing' : '' }}"
          :class="(collapsed ? 'flex-col gap-4 h-full pb-8' : '')">
         <div class="flex items-start gap-2 min-w-0" :class="collapsed ? 'flex-col items-center' : ''">
             @php
@@ -62,7 +62,7 @@
     </div>
 
     {{-- Column Content (Cards) --}}
-    <div x-show="!collapsed" x-transition.opacity.duration.300ms class="flex-1 min-h-0 overflow-y-auto p-3 pb-10 space-y-3 hide-scroll">
+    <div x-show="!collapsed" x-transition.opacity.duration.300ms class="flex-1 min-h-0 overflow-y-auto p-2 sm:p-3 pb-8 sm:pb-10 space-y-2 sm:space-y-3 hide-scroll">
         {{ $slot }}
     </div>
 </div>

@@ -224,4 +224,251 @@ class RolePermissionSweepTest extends TestCase
         Volt::test('workspace.okr', ['workspace' => $ws])->assertForbidden();
         Volt::test('workspace.kpi', ['workspace' => $ws])->assertForbidden();
     }
+
+    public function test_checklist_item_ownership_allows_member_own_items_only_and_blocks_templates(): void
+    {
+        $leader = User::factory()->create();
+        $leader->assignRole('Manager');
+        $member = User::factory()->create();
+        $member->assignRole('Member');
+
+        $ws = Workspace::create(['name' => 'Checklist Ownership', 'owner_id' => $leader->id, 'is_active' => true]);
+        $ws->users()->attach($leader->id, ['role' => 'admin']);
+        $ws->users()->attach($member->id, ['role' => 'member']);
+
+        $todoCol = WorkspaceColumn::create(['workspace_id' => $ws->id, 'title' => 'To Do', 'type' => 'normal', 'position' => 0]);
+        $task = Task::create(['workspace_id' => $ws->id, 'workspace_column_id' => $todoCol->id, 'title' => 'SOP Task', 'position' => 0]);
+        $task->assignees()->attach($member->id);
+
+        $leaderItem = TaskSubtask::create([
+            'task_id' => $task->id,
+            'created_by' => $leader->id,
+            'title' => 'Leader SOP Item',
+            'position' => 0,
+        ]);
+
+        $template = ChecklistTemplate::create([
+            'workspace_id' => $ws->id,
+            'created_by' => $leader->id,
+            'name' => 'Leader SOP Template',
+            'items' => [['title' => 'Template Step', 'requires_input' => false, 'children' => []]],
+            'item_count' => 1,
+        ]);
+
+        $this->actingAs($member);
+        $modal = Volt::test('workspace.task-detail-modal', ['workspace' => $ws->load('users')])
+            ->call('openModal', $task->id, [])
+            ->assertDontSee('Leader SOP Template');
+
+        // Member cannot apply template or mutate/copy/delete/reorder leader's item
+        $modal->call('applyChecklistTemplate', $template->id)
+            ->call('renameSubtask', $leaderItem->id, 'Hacked Leader Item')
+            ->call('duplicateSubtask', $leaderItem->id)
+            ->call('deleteSubtask', $leaderItem->id);
+
+        $this->assertDatabaseMissing('task_subtasks', ['task_id' => $task->id, 'title' => 'Template Step']);
+        $this->assertSame('Leader SOP Item', $leaderItem->fresh()->title);
+        $this->assertDatabaseMissing('task_subtasks', ['task_id' => $task->id, 'title' => 'Leader SOP Item (Copy)']);
+
+        $modal->call('reorderSubtasks', $leaderItem->id, null, [$leaderItem->id])
+            ->assertReturned(false);
+
+        // Member CAN add their own item, rename, copy, reorder, and delete it
+        $modal->call('addSubtask', null, 'Member Step');
+        $memberItem = TaskSubtask::where('task_id', $task->id)->where('title', 'Member Step')->firstOrFail();
+        $this->assertSame($member->id, $memberItem->created_by);
+
+        $modal->call('renameSubtask', $memberItem->id, 'Member Step Renamed')
+            ->call('duplicateSubtask', $memberItem->id)
+            ->call('reorderSubtasks', $memberItem->id, null, [$memberItem->id, $leaderItem->id]);
+
+        $this->assertSame('Member Step Renamed', $memberItem->fresh()->title);
+        $copiedMemberItem = TaskSubtask::where('task_id', $task->id)->where('title', 'Member Step Renamed (Copy)')->firstOrFail();
+        $this->assertSame($member->id, $copiedMemberItem->created_by);
+
+        // Member can delete their own copy
+        $modal->call('deleteSubtask', $copiedMemberItem->id);
+        $this->assertDatabaseMissing('task_subtasks', ['id' => $copiedMemberItem->id]);
+
+        // If Leader adds a child under Member's item, Member cannot delete the parent
+        TaskSubtask::create([
+            'task_id' => $task->id,
+            'created_by' => $leader->id,
+            'parent_id' => $memberItem->id,
+            'title' => 'Leader Child',
+            'position' => 0,
+        ]);
+        $modal->call('deleteSubtask', $memberItem->id);
+        $this->assertDatabaseHas('task_subtasks', ['id' => $memberItem->id]);
+
+        // Leader CAN delete any item regardless of creator
+        $this->actingAs($leader);
+        Volt::test('workspace.task-detail-modal', ['workspace' => $ws->load('users')])
+            ->call('openModal', $task->id, [])
+            ->call('deleteSubtask', $memberItem->id);
+        $this->assertDatabaseMissing('task_subtasks', ['id' => $memberItem->id]);
+    }
+
+    public function test_leader_can_manage_custom_estimate_and_multi_platform_while_delete_requires_manager_or_super_admin(): void
+    {
+        $superAdmin = \App\Models\User::factory()->create();
+        $superAdmin->assignRole('Super Admin');
+
+        $manager = \App\Models\User::factory()->create();
+        $manager->assignRole('Manager');
+
+        $leader = \App\Models\User::factory()->create();
+        $leader->assignRole('Member');
+
+        $member = \App\Models\User::factory()->create();
+        $member->assignRole('Member');
+
+        $ws = \App\Models\Workspace::create([
+            'name' => 'Custom Estimate & Platform WS',
+            'owner_id' => $manager->id,
+            'is_active' => true,
+        ]);
+        $ws->users()->attach($superAdmin->id, ['role' => 'admin']);
+        $ws->users()->attach($manager->id, ['role' => 'admin']);
+        $ws->users()->attach($leader->id, ['role' => 'admin']);
+        $ws->users()->attach($member->id, ['role' => 'member']);
+
+        $col = \App\Models\WorkspaceColumn::create([
+            'workspace_id' => $ws->id,
+            'title' => 'To Do',
+            'type' => 'normal',
+            'position' => 0,
+        ]);
+
+        $task = \App\Models\Task::create([
+            'workspace_id' => $ws->id,
+            'workspace_column_id' => $col->id,
+            'title' => 'Campaign Konten Multi Platform',
+            'position' => 0,
+        ]);
+        $task->assignees()->attach($member->id);
+
+        // Default platforms auto-seeded on workspace creation
+        $ig = \App\Models\TaskPlatform::where('workspace_id', $ws->id)->where('name', 'Instagram Reels')->firstOrFail();
+        $tiktok = \App\Models\TaskPlatform::where('workspace_id', $ws->id)->where('name', 'TikTok')->firstOrFail();
+
+        // 1. Workspace Leader can set custom estimate, toggle multi-platform, add & rename platforms
+        $this->actingAs($leader);
+        $leaderModal = Volt::test('workspace.task-detail-modal', ['workspace' => $ws->load('users')])
+            ->call('openModal', $task->id, [])
+            ->call('saveCustomEstimate', 1, 45);
+
+        $this->assertSame(105, $task->fresh()->estimated_minutes);
+
+        $leaderModal->call('saveCustomEstimate', 0, 20);
+        $this->assertSame(20, $task->fresh()->estimated_minutes);
+
+        $leaderModal->call('saveCustomEstimate', 1, 45)
+            ->call('togglePlatform', $ig->id)
+            ->call('togglePlatform', $tiktok->id);
+
+        $this->assertSame(['Instagram Reels', 'TikTok'], \App\Models\Task::parsePlatforms($task->fresh()->platform));
+
+        $leaderModal->call('addPlatform', 'Threads');
+        $threads = \App\Models\TaskPlatform::where('workspace_id', $ws->id)->where('name', 'Threads')->firstOrFail();
+        $this->assertSame(['Instagram Reels', 'TikTok', 'Threads'], \App\Models\Task::parsePlatforms($task->fresh()->platform));
+
+        $leaderModal->call('renamePlatform', $threads->id, 'Threads Meta');
+        $this->assertDatabaseHas('task_platforms', ['id' => $threads->id, 'name' => 'Threads Meta']);
+        $this->assertSame(['Instagram Reels', 'TikTok', 'Threads Meta'], \App\Models\Task::parsePlatforms($task->fresh()->platform));
+
+        // Workspace Leader (without Manager / Super Admin role) gets 403 when trying to delete a platform
+        $leaderModal->call('deletePlatform', $threads->id)->assertForbidden();
+        $this->assertDatabaseHas('task_platforms', ['id' => $threads->id]);
+
+        // 2. Member sees ClickUp Compact read-only view and cannot mutate estimate or platforms
+        $this->actingAs($member);
+        $memberModal = Volt::test('workspace.task-detail-modal', ['workspace' => $ws->load('users')])
+            ->call('openModal', $task->id, [])
+            ->assertSee('Instagram Reels')
+            ->assertSee('TikTok')
+            ->assertSee('Threads Meta');
+
+        $memberModal->call('saveCustomEstimate', 2, 0)
+            ->call('togglePlatform', $ig->id)
+            ->call('addPlatform', 'Blocked Platform')
+            ->call('renamePlatform', $threads->id, 'Hacked');
+
+        $this->assertSame(105, $task->fresh()->estimated_minutes);
+        $this->assertSame(['Instagram Reels', 'TikTok', 'Threads Meta'], \App\Models\Task::parsePlatforms($task->fresh()->platform));
+        $this->assertDatabaseMissing('task_platforms', ['workspace_id' => $ws->id, 'name' => 'Blocked Platform']);
+        $this->assertDatabaseHas('task_platforms', ['id' => $threads->id, 'name' => 'Threads Meta']);
+
+        $memberModal->call('deletePlatform', $threads->id)->assertForbidden();
+        $this->assertDatabaseHas('task_platforms', ['id' => $threads->id]);
+
+        // 3. Manager & Super Admin CAN delete platforms (removes catalog entry & strips from tasks)
+        $this->actingAs($manager);
+        Volt::test('workspace.task-detail-modal', ['workspace' => $ws->load('users')])
+            ->call('openModal', $task->id, [])
+            ->call('deletePlatform', $threads->id)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseMissing('task_platforms', ['id' => $threads->id]);
+        $this->assertSame(['Instagram Reels', 'TikTok'], \App\Models\Task::parsePlatforms($task->fresh()->platform));
+
+        $this->actingAs($superAdmin);
+        Volt::test('workspace.task-detail-modal', ['workspace' => $ws->load('users')])
+            ->call('openModal', $task->id, [])
+            ->call('deletePlatform', $tiktok->id)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseMissing('task_platforms', ['id' => $tiktok->id]);
+        $this->assertSame(['Instagram Reels'], \App\Models\Task::parsePlatforms($task->fresh()->platform));
+    }
+
+    public function test_realtime_alpine_timer_renders_active_stopwatch_on_modal_and_kanban_card(): void
+    {
+        $member = User::factory()->create();
+        $member->assignRole('Member');
+
+        $ws = Workspace::create([
+            'name' => 'Realtime Timer WS',
+            'owner_id' => $member->id,
+            'is_active' => true,
+        ]);
+        $ws->users()->attach($member->id, ['role' => 'member']);
+
+        $col = WorkspaceColumn::create([
+            'workspace_id' => $ws->id,
+            'title' => 'In Progress',
+            'type' => 'normal',
+            'position' => 0,
+        ]);
+
+        $task = Task::create([
+            'workspace_id' => $ws->id,
+            'workspace_column_id' => $col->id,
+            'title' => 'Edit Reels Produk',
+            'position' => 0,
+        ]);
+        $task->assignees()->attach($member->id);
+
+        $this->actingAs($member);
+        $modal = Volt::test('workspace.task-detail-modal', ['workspace' => $ws->load('users')])
+            ->call('openModal', $task->id, [$col->toArray()])
+            ->call('startTimer')
+            ->assertSee('Timer Aktif')
+            ->assertSee('liveTaskTimer(', false)
+            ->assertSee('fullClock()', false)
+            ->assertSee('shortClock()', false);
+
+        \Livewire\Livewire::withoutLazyLoading();
+        Volt::test('workspace.board-kanban', ['workspace' => $ws->load('users')])
+            ->assertSee('card-timer-' . $task->id, false)
+            ->assertSee('liveTaskTimer(', false);
+
+        $modal->call('stopTimer')
+            ->assertDontSee('Timer Aktif');
+
+        $this->assertDatabaseHas('task_time_logs', [
+            'task_id' => $task->id,
+            'user_id' => $member->id,
+        ]);
+    }
 }

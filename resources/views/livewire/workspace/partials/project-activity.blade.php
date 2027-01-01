@@ -7,14 +7,14 @@
                         <div class="hidden sm:block self-start mt-1 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm">
                             <flux:icon.chat-bubble-left-right class="w-5 h-5" />
                         </div>
-                        <div class="flex-1 min-w-0 flex flex-col justify-between gap-6">
+                        <div class="flex-1 min-w-0 flex flex-col justify-between gap-4 sm:gap-6">
                             <div>
-                            <div class="flex items-center justify-between mb-2">
+                            <div class="flex items-center justify-between mb-1.5 sm:mb-2">
                                 <div class="flex items-center gap-2">
                                     <flux:icon.chat-bubble-left-right class="w-4 h-4 text-zinc-400 sm:hidden shrink-0" />
-                                    <h3 class="text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">Activity</h3>
+                                    <h3 class="text-sm sm:text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">Activity</h3>
                                     @if($commentCount > 0)
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] sm:text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700">
                                             {{ $commentCount }}
                                         </span>
                                     @endif
@@ -22,7 +22,7 @@
                             </div>
 
                             {{-- Activity List --}}
-                            <div class="space-y-4 pt-1 mb-6">
+                            <div class="space-y-2.5 sm:space-y-4 pt-1 mb-4 sm:mb-6">
                                 @forelse($commentsList as $comment)
                                     @php
                                         $commentAuthorName = $comment['user']['name'] ?? 'Unknown';
@@ -43,9 +43,9 @@
                                     @endphp
                                     <div wire:key="comment-{{ $comment['id'] }}"
                                          id="comment-{{ $comment['id'] }}"
-                                         class="flex gap-3 group transition-all duration-500 rounded-2xl -mx-2.5 p-2.5">
+                                         class="flex gap-2 sm:gap-3 group transition-all duration-500 rounded-xl sm:rounded-2xl -mx-1.5 sm:-mx-2.5 p-1.5 sm:p-2.5">
                                         {{-- Author Avatar --}}
-                                        <div class="shrink-0 w-9 h-9 rounded-full bg-gradient-to-br from-zinc-100 to-zinc-200 dark:from-zinc-800 dark:to-zinc-700 border-2 border-white dark:border-zinc-900 shadow-sm flex items-center justify-center font-bold text-sm text-zinc-700 dark:text-zinc-300 mt-0.5 overflow-hidden">
+                                        <div class="shrink-0 w-7 h-7 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-zinc-100 to-zinc-200 dark:from-zinc-800 dark:to-zinc-700 border-2 border-white dark:border-zinc-900 shadow-sm flex items-center justify-center font-bold text-xs sm:text-sm text-zinc-700 dark:text-zinc-300 mt-0.5 overflow-hidden">
                                             @if(!empty($commentAuthorAvatar))
                                                 <img src="{{ \Illuminate\Support\Facades\Storage::url($commentAuthorAvatar) }}" alt="{{ $commentAuthorName }}" class="w-full h-full object-cover">
                                             @else
@@ -78,8 +78,8 @@
                                             </div>
 
                                             {{-- View Mode --}}
-                                            <div x-show="!editing" class="space-y-1.5">
-                                                <div class="rounded-2xl rounded-tl-md px-4 py-3 shadow-sm border inline-block max-w-full transition-colors {{ $isMentionedMe ? 'bg-amber-50/40 dark:bg-amber-950/15 border-amber-300/80 dark:border-amber-500/40 ring-1 ring-amber-400/20' : 'bg-white dark:bg-zinc-800/90 border-zinc-200/90 dark:border-zinc-700/80' }}">
+                                            <div x-show="!editing" class="space-y-1 sm:space-y-1.5">
+                                                <div class="rounded-xl sm:rounded-2xl rounded-tl-md px-3 py-2 sm:px-4 sm:py-3 shadow-sm border inline-block max-w-full transition-colors {{ $isMentionedMe ? 'bg-amber-50/40 dark:bg-amber-950/15 border-amber-300/80 dark:border-amber-500/40 ring-1 ring-amber-400/20' : 'bg-white dark:bg-zinc-800/90 border-zinc-200/90 dark:border-zinc-700/80' }}">
                                                     {{-- Quoted Parent Reply Card (Integrated inside comment bubble) --}}
                                                     @if(!empty($comment['parent_id']))
                                                         @if(!empty($comment['parent']))
