@@ -21,9 +21,11 @@ use App\Models\Workspace;
 use App\Models\WorkspaceColumn;
 use App\Support\HtmlSanitizer;
 use App\Support\ImageUploadHelper;
+use App\Support\TaskWorkflowGuard;
 use Illuminate\Support\Carbon;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
 use Livewire\WithFileUploads;
 use Livewire\Volt\Component;
 
@@ -51,6 +53,8 @@ new class extends Component {
     public array $workspaceUsers = [];
     public bool $showProjectModal = false;
     public bool $showRichEditorModal = false;
+    #[Url(as: 'task', except: null)]
+    public ?int $urlTaskId = null;
 
     // Phase 1 & 2 PM State
     public string $manualTimeDate = '';
@@ -61,16 +65,47 @@ new class extends Component {
     public string $linkSearchQuery = '';
     public string $revisionNote = '';
 
+    public function mount(): void
+    {
+        if ($this->urlTaskId) {
+            $this->openModal($this->urlTaskId);
+            if (!$this->selectedProject) {
+                $this->urlTaskId = null;
+                \Flux::toast('Tugas tidak ditemukan atau Anda tidak memiliki akses.', variant: 'warning');
+            }
+        }
+    }
+
+    public function updatedShowProjectModal(bool $value): void
+    {
+        if (!$value) {
+            $this->urlTaskId = null;
+        }
+    }
+
+    public function updatedUrlTaskId(?int $value): void
+    {
+        if ($value) {
+            $this->openModal($value);
+            if ($this->selectedProject) {
+                $this->dispatch('modal-show', name: 'task-detail');
+            } else {
+                $this->urlTaskId = null;
+                $this->dispatch('modal-close', name: 'task-detail');
+                \Flux::toast('Tugas tidak ditemukan atau Anda tidak memiliki akses.', variant: 'warning');
+            }
+        } else {
+            $this->showProjectModal = false;
+            $this->dispatch('modal-close', name: 'task-detail');
+        }
+    }
+
     // Triggered when opened
     #[\Livewire\Attributes\On('open-task-modal')]
     public function openModal($taskId, $columns = []) {
         $workspaceId = $this->getWorkspaceId();
         if ($workspaceId) {
-            $colQuery = WorkspaceColumn::where('workspace_id', $workspaceId)->orderBy('position');
-            if (!$this->isWorkspaceAdminOrLeader()) {
-                $colQuery->where('is_hidden', false);
-            }
-            $this->columns = $colQuery->get()->toArray();
+            $this->columns = TaskWorkflowGuard::orderedColumns($workspaceId, $this->isWorkspaceAdminOrLeader());
         } else {
             $this->columns = [];
         }
@@ -78,6 +113,8 @@ new class extends Component {
         $this->loadTask($taskId);
         if (!$this->selectedProject) {
             $this->showProjectModal = false;
+            $this->urlTaskId = null;
+            $this->dispatch('modal-close', name: 'task-detail');
             $this->dispatch('task-loaded');
             return;
         }
@@ -92,6 +129,7 @@ new class extends Component {
         $this->newLinkTargetTaskId = '';
         $this->linkSearchQuery = '';
         $this->revisionNote = '';
+        $this->urlTaskId = (int) $this->selectedProject['id'];
         $this->showProjectModal = true;
         $this->dispatch('task-loaded');
     }
@@ -216,7 +254,9 @@ new class extends Component {
                 auth()->id() => ['last_read_at' => now()]
             ]);
 
+            $hasAnyIncompleteBlocker = TaskWorkflowGuard::hasIncompleteBlockers($task);
             $this->selectedProject = $task->toArray();
+            $this->selectedProject['_has_incomplete_blockers'] = $hasAnyIncompleteBlocker;
             $this->selectedProject['priority'] = Task::normalizePriority($this->selectedProject['priority'] ?? null);
             $this->tempDescription = (string) ($this->selectedProject['description'] ?? '');
 
@@ -1031,35 +1071,55 @@ new class extends Component {
 
         $updatePayload = [$field => ($value === '' || $value === null) ? null : $value];
         $columnMoved = false;
+        $movedTargetCol = null;
 
         if ($field === 'workspace_column_id') {
-            $newCol = WorkspaceColumn::where('workspace_id', $task->workspace_id)->find($value);
-            if (!$newCol) return;
+            $user = auth()->user();
+            if (!$user) return;
 
-            $hasChildren = WorkspaceColumn::where('parent_id', $newCol->id)->exists();
-            if ($hasChildren) return;
+            $isAdminOrLeader = $this->isWorkspaceAdminOrLeader();
+            $isObserver = $this->getWorkspaceRole() === 'pengawas';
+            $moveEval = TaskWorkflowGuard::evaluateMove(
+                $task,
+                (int) $value,
+                $user,
+                $isAdminOrLeader,
+                $isObserver,
+                false
+            );
 
-            if (!$this->isWorkspaceAdminOrLeader()) {
-                $oldCol = WorkspaceColumn::find($task->workspace_column_id);
-                if ($newCol->is_hidden || in_array($newCol->type ?? 'normal', ['backlog', 'done', 'arsip'], true) || in_array($oldCol->type ?? 'normal', ['backlog', 'review', 'done', 'arsip'], true)) {
-                    \Flux::toast('Anda tidak memiliki izin memindahkan task ini.', variant: 'danger');
-                    return;
-                }
+            if (!$moveEval['allowed']) {
+                \Flux::toast($moveEval['reason'] ?? 'Anda tidak memiliki izin memindahkan task ini.', variant: 'danger');
+                return;
             }
 
-            $isMovingToDone = ($newCol->type ?? 'normal') === 'done';
+            $movedTargetCol = $moveEval['target_column'];
+            $isMovingToDone = ($movedTargetCol['type'] ?? 'normal') === 'done';
             $updatePayload['completed_at'] = $isMovingToDone ? now() : null;
-            $columnMoved = (int) $task->workspace_column_id !== (int) $newCol->id;
+            $updatePayload['last_significant_update_at'] = now();
+            $columnMoved = (int) $task->workspace_column_id !== (int) $movedTargetCol['id'];
         }
 
         $task->update($updatePayload);
 
-        if ($columnMoved) {
+        if ($columnMoved && $movedTargetCol) {
+            TaskWorkflowGuard::stopActiveTimersIfEnteringLockedStage($task, $movedTargetCol, (int) auth()->id());
             $task->recalculateLinkedKeyResults();
+            $wipLimit = isset($movedTargetCol['wip_limit']) && (int) $movedTargetCol['wip_limit'] > 0 ? (int) $movedTargetCol['wip_limit'] : null;
+            if ($wipLimit !== null) {
+                $currentCount = Task::where('workspace_id', $task->workspace_id)
+                    ->where('workspace_column_id', (int) $movedTargetCol['id'])
+                    ->count();
+                if ($currentCount > $wipLimit) {
+                    \Flux::toast("Peringatan WIP Limit: kolom '{$movedTargetCol['title']}' kini berisi {$currentCount}/{$wipLimit} task.", variant: 'warning');
+                }
+            }
         }
         
         if ($field === 'title') {
             $this->recordActivity($task->id, 'Mengubah judul task menjadi: ' . $value);
+        } elseif ($field === 'workspace_column_id' && $movedTargetCol) {
+            $this->recordActivity($task->id, 'Memindahkan tugas ke kolom ' . $movedTargetCol['title']);
         } else {
             $this->recordActivity($task->id, "Memperbarui {$field} tugas");
         }
@@ -1085,7 +1145,8 @@ new class extends Component {
             $newTask->assignees()->sync($task->assignees->pluck('id'));
 
             $this->broadcastTaskUpdated();
-            $this->showProjectModal = false; 
+            $this->showProjectModal = false;
+            $this->urlTaskId = null;
         }
     }
 
@@ -1115,10 +1176,12 @@ new class extends Component {
             'workspace_column_id' => $archiveCol->id,
             'last_significant_update_at' => now(),
         ]);
+        TaskWorkflowGuard::stopActiveTimersIfEnteringLockedStage($task, $archiveCol->toArray(), (int) auth()->id());
         $task->recalculateLinkedKeyResults();
         $this->recordActivity($task->id, 'Mengarsipkan tugas ke kolom ' . $archiveCol->title);
         $this->broadcastTaskUpdated('task_moved');
         $this->showProjectModal = false;
+        $this->urlTaskId = null;
         \Flux::toast('Tugas berhasil diarsipkan.', variant: 'success');
     }
 
@@ -1135,6 +1198,7 @@ new class extends Component {
 
         $this->selectedProject = null;
         $this->showProjectModal = false;
+        $this->urlTaskId = null;
         $this->dispatch('task-updated');
         $this->dispatch('kanban-reinit');
         \Flux::toast('Tugas dipindahkan ke Trash.', variant: 'success');
@@ -1162,6 +1226,7 @@ new class extends Component {
             'completed_at' => now(),
             'last_significant_update_at' => now(),
         ]);
+        TaskWorkflowGuard::stopActiveTimersIfEnteringLockedStage($task, $doneCol->toArray(), (int) auth()->id());
         $task->recalculateLinkedKeyResults();
         $this->recordActivity($task->id, 'Menyetujui review & memindahkan tugas ke ' . $doneCol->title);
         $this->loadTask($task->id);
@@ -2342,7 +2407,10 @@ new class extends Component {
     }
 }; ?>
 
-<div x-data="{ showEditor: false }" @task-loaded.window="showEditor = false" @close-rich-editor.window="showEditor = false">
+<div x-data="{ showEditor: false }"
+     x-init="if ($wire.showProjectModal) { $nextTick(() => { const dlg = document.querySelector('dialog[data-modal=\'task-detail\']'); if (dlg && !dlg.open) $flux.modal('task-detail').show(); }); }"
+     @task-loaded.window="showEditor = false"
+     @close-rich-editor.window="showEditor = false">
     <flux:modal wire:model="showProjectModal" name="task-detail" :closable="false" :dismissible="false" :escapable="false" class="w-full max-w-5xl !p-0 !overflow-hidden max-sm:!m-0 max-sm:!w-[100vw] max-sm:!max-w-[100vw] max-sm:!h-[100dvh] max-sm:!max-h-[100dvh] max-sm:!rounded-none kanban-modal">
         
         <div x-data="{ isLoading: false }" @task-loading.window="isLoading = true" @task-loaded.window="isLoading = false" class="w-full">
@@ -2593,27 +2661,44 @@ new class extends Component {
                                 @endif
 
                                 @if($canEditTask)
+                                    @php
+                                        $modalLeafColumns = TaskWorkflowGuard::extractLeafColumnsFromArray($columns, $isAdminOrLeader);
+                                        $modalMoveOptions = TaskWorkflowGuard::menuMoveOptions(
+                                            $selectedProject,
+                                            (int) auth()->id(),
+                                            $isAdminOrLeader,
+                                            $this->getWorkspaceRole() === 'pengawas',
+                                            $modalLeafColumns,
+                                            true
+                                        );
+                                    @endphp
                                     <flux:dropdown position="bottom end">
                                         <button type="button" title="In list" class="inline-flex items-center gap-1 sm:gap-1.5 h-7 sm:h-auto px-2 sm:px-2.5 py-0.5 sm:py-1 text-[11px] sm:text-xs font-medium bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md text-zinc-700 dark:text-zinc-200 border border-zinc-200/80 dark:border-zinc-700 transition-colors cursor-pointer">
                                             <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0"></span>
                                             <span class="max-w-[110px] sm:max-w-[140px] truncate">{{ collect($this->columns)->firstWhere('id', $selectedProject['workspace_column_id'])['title'] ?? 'Unknown' }}</span>
                                             <flux:icon.chevron-down class="w-3 h-3 text-zinc-400 shrink-0" />
                                         </button>
-                                        <flux:menu class="max-h-64 overflow-y-auto w-60">
+                                        <flux:menu class="max-h-64 overflow-y-auto w-64">
                                             <flux:menu.heading>Move to Column</flux:menu.heading>
-                                            @foreach($columns as $column)
-                                                @php
-                                                    $colHasChildren = collect($columns)->where('parent_id', $column['id'])->isNotEmpty();
-                                                    $colRestricted = !$isAdminOrLeader && in_array($column['type'] ?? 'normal', ['backlog', 'done', 'arsip'], true);
-                                                @endphp
-                                                @if(!$colHasChildren && !$colRestricted)
-                                                <flux:menu.item wire:click="updateProjectField('workspace_column_id', {{ $column['id'] }})" :disabled="($selectedProject['workspace_column_id'] ?? null) == $column['id']">
-                                                    <div class="flex items-center gap-2">
-                                                        {{ $column['title'] }}
-                                                        @if(($selectedProject['workspace_column_id'] ?? null) == $column['id'])
-                                                            <flux:icon.check class="w-4 h-4 ml-auto text-indigo-500" />
+                                            @foreach($modalMoveOptions as $columnOpt)
+                                                @if($columnOpt['is_current'] || $columnOpt['disabled'])
+                                                <flux:menu.item :disabled="true">
+                                                    <div class="flex items-center justify-between gap-2 w-full">
+                                                        <span class="truncate">{{ $columnOpt['display_title'] ?? $columnOpt['title'] }}</span>
+                                                        @if($columnOpt['is_current'])
+                                                            <flux:icon.check class="w-4 h-4 ml-auto text-indigo-500 shrink-0" />
+                                                        @elseif(!empty($columnOpt['disabled_reason']))
+                                                            <span class="text-[10px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">{{ $columnOpt['disabled_reason'] }}</span>
                                                         @endif
                                                     </div>
+                                                </flux:menu.item>
+                                                @elseif(!empty($columnOpt['warning_confirm']))
+                                                <flux:menu.item wire:click="updateProjectField('workspace_column_id', {{ $columnOpt['id'] }})" wire:confirm="{{ $columnOpt['warning_confirm'] }}">
+                                                    {{ $columnOpt['display_title'] ?? $columnOpt['title'] }}
+                                                </flux:menu.item>
+                                                @else
+                                                <flux:menu.item wire:click="updateProjectField('workspace_column_id', {{ $columnOpt['id'] }})">
+                                                    {{ $columnOpt['display_title'] ?? $columnOpt['title'] }}
                                                 </flux:menu.item>
                                                 @endif
                                             @endforeach
@@ -2631,7 +2716,72 @@ new class extends Component {
                                     <div class="hidden sm:block h-4 w-px bg-zinc-200 dark:bg-zinc-700 mx-0.5"></div>
 
                                     <flux:button variant="ghost" size="sm" icon="clock" x-on:click="$flux.modal('project-log').show()" title="View Logs" class="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" />
-                                    <flux:button variant="ghost" size="sm" icon="share" @click="navigator.clipboard?.writeText(window.location.href); if (typeof Flux !== 'undefined' && Flux.toast) Flux.toast('Tautan workspace disalin!', { variant: 'success' });" title="Share" class="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" />
+                                    @php
+                                        $shareTaskId = (int) $selectedProject['id'];
+                                        $shareWorkspaceId = $this->getWorkspaceId() ?? (int) ($selectedProject['workspace_id'] ?? 0);
+                                        $shareTaskUrl = route('workspaces.show', ['workspace' => $shareWorkspaceId, 'task' => $shareTaskId]);
+                                        $shareTaskTitle = (string) ($selectedProject['title'] ?? '');
+                                    @endphp
+                                    <div wire:key="task-share-{{ $shareTaskId }}"
+                                         x-data="{
+                                             taskId: {{ $shareTaskId }},
+                                             taskTitle: {{ Js::from($shareTaskTitle) }},
+                                             taskUrl: {{ Js::from($shareTaskUrl) }},
+                                             copyText(text, successMsg) {
+                                                 if (navigator.clipboard && window.isSecureContext) {
+                                                     navigator.clipboard.writeText(text).then(() => {
+                                                         if (typeof Flux !== 'undefined' && Flux.toast) Flux.toast(successMsg, { variant: 'success' });
+                                                     }).catch(() => this.fallbackCopy(text, successMsg));
+                                                 } else {
+                                                     this.fallbackCopy(text, successMsg);
+                                                 }
+                                             },
+                                             fallbackCopy(text, successMsg) {
+                                                 const ta = document.createElement('textarea');
+                                                 ta.value = text;
+                                                 ta.setAttribute('readonly', '');
+                                                 ta.style.position = 'fixed';
+                                                 ta.style.opacity = '0';
+                                                 document.body.appendChild(ta);
+                                                 ta.select();
+                                                 try {
+                                                     document.execCommand('copy');
+                                                     if (typeof Flux !== 'undefined' && Flux.toast) Flux.toast(successMsg, { variant: 'success' });
+                                                 } catch (e) {
+                                                     if (typeof Flux !== 'undefined' && Flux.toast) Flux.toast('Gagal menyalin ke clipboard.', { variant: 'danger' });
+                                                 }
+                                                 document.body.removeChild(ta);
+                                             },
+                                             nativeShare() {
+                                                 if (typeof navigator.share === 'function') {
+                                                     navigator.share({
+                                                         title: this.taskTitle,
+                                                         text: '#' + this.taskId + ' — ' + this.taskTitle,
+                                                         url: this.taskUrl,
+                                                     }).catch(() => {});
+                                                 }
+                                             }
+                                         }">
+                                        <flux:dropdown position="bottom end">
+                                            <flux:button variant="ghost" size="sm" icon="share" title="Bagikan Tugas" aria-label="Bagikan Tugas" class="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" />
+                                            <flux:menu class="w-60">
+                                                <flux:menu.heading>Bagikan Tugas #{{ $shareTaskId }}</flux:menu.heading>
+                                                <flux:menu.item icon="link" @click="copyText(taskUrl, 'Tautan tugas disalin!')">
+                                                    Salin Tautan Tugas
+                                                </flux:menu.item>
+                                                <flux:menu.item icon="document-duplicate" @click="copyText('[#' + taskId + '] ' + taskTitle + '\n' + taskUrl, 'Judul & tautan tugas disalin!')">
+                                                    Salin Judul &amp; Tautan
+                                                </flux:menu.item>
+                                                <flux:menu.item icon="hashtag" @click="copyText('#' + taskId, 'ID tugas #' + taskId + ' disalin!')">
+                                                    Salin ID Tugas (#{{ $shareTaskId }})
+                                                </flux:menu.item>
+                                                <flux:menu.separator x-show="typeof navigator.share === 'function'" x-cloak />
+                                                <flux:menu.item icon="arrow-up-tray" x-show="typeof navigator.share === 'function'" x-cloak @click="nativeShare()">
+                                                    Bagikan via Perangkat...
+                                                </flux:menu.item>
+                                            </flux:menu>
+                                        </flux:dropdown>
+                                    </div>
                                     @if($isAdminOrLeader)
                                     <flux:dropdown position="bottom end" class="hidden sm:inline-block">
                                         <flux:button variant="ghost" size="sm" icon="ellipsis-horizontal" title="More Actions" class="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" />

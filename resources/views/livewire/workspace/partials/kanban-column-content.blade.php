@@ -217,20 +217,43 @@
                             {{ $dueLabel }}
                         </span>
                         @endif
-                        @if($canDrag)
+                        @php
+                            $cardLeafColumns = \App\Support\TaskWorkflowGuard::extractLeafColumnsFromArray($columns, $isAdminOrLeader);
+                            $cardMoveOptions = $canDrag
+                                ? \App\Support\TaskWorkflowGuard::menuMoveOptions(
+                                    $project,
+                                    (int) auth()->id(),
+                                    $isAdminOrLeader,
+                                    $isObserver ?? false,
+                                    $cardLeafColumns,
+                                    false
+                                )
+                                : [];
+                        @endphp
+                        @if($canDrag && count($cardMoveOptions) > 0)
                         <div @click.stop>
                             <flux:dropdown position="bottom end">
                                 <flux:button variant="ghost" size="sm" icon="ellipsis-horizontal" class="!px-1 !py-0 text-zinc-400 opacity-100 lg:opacity-0 group-hover:opacity-100 transition-opacity" />
-                                <flux:menu>
+                                <flux:menu class="max-h-64 overflow-y-auto w-56">
                                     <flux:menu.heading>Pindah ke...</flux:menu.heading>
-                                    @foreach($columns as $optData)
-                                        @php
-                                            $optHasChildren = collect($columns)->where('parent_id', $optData['id'])->isNotEmpty();
-                                            $optHidden = ($optData['is_hidden'] ?? false) && !$isAdminOrLeader;
-                                            $optBlockedForMember = !$isAdminOrLeader && in_array($optData['type'] ?? 'normal', ['backlog', 'done', 'arsip'], true);
-                                        @endphp
-                                        @if($optData['id'] != $statusKey && !$optHasChildren && !$optHidden && !$optBlockedForMember)
-                                            <flux:menu.item wire:click="move({{ $project['id'] }}, '{{ $optData['id'] }}')">{{ $optData['title'] }}</flux:menu.item>
+                                    @foreach($cardMoveOptions as $optData)
+                                        @if($optData['disabled'])
+                                            <flux:menu.item :disabled="true">
+                                                <div class="flex items-center justify-between gap-2 w-full">
+                                                    <span class="truncate">{{ $optData['display_title'] ?? $optData['title'] }}</span>
+                                                    @if(!empty($optData['disabled_reason']))
+                                                        <span class="text-[10px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">{{ $optData['disabled_reason'] }}</span>
+                                                    @endif
+                                                </div>
+                                            </flux:menu.item>
+                                        @elseif(!empty($optData['warning_confirm']))
+                                            <flux:menu.item wire:click="move({{ $project['id'] }}, '{{ $optData['id'] }}')" wire:confirm="{{ $optData['warning_confirm'] }}">
+                                                {{ $optData['display_title'] ?? $optData['title'] }}
+                                            </flux:menu.item>
+                                        @else
+                                            <flux:menu.item wire:click="move({{ $project['id'] }}, '{{ $optData['id'] }}')">
+                                                {{ $optData['display_title'] ?? $optData['title'] }}
+                                            </flux:menu.item>
                                         @endif
                                     @endforeach
                                 </flux:menu>

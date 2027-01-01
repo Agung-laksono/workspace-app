@@ -16,6 +16,7 @@ use Livewire\Volt\Component;
 use App\Models\TaskLabel;
 use App\Support\HtmlSanitizer;
 use App\Support\ImageUploadHelper;
+use App\Support\TaskWorkflowGuard;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Lazy;
 use Livewire\Attributes\Locked;
@@ -131,15 +132,7 @@ new #[Lazy] class extends Component {
 
     private function loadColumns(): void
     {
-        $query = $this->workspace->columns()->orderBy('position');
-        if (!$this->isAdminOrLeader) {
-            $query->where('is_hidden', false)
-                ->where(function ($q) {
-                    $q->whereNull('parent_id')
-                        ->orWhereHas('parent', fn ($p) => $p->where('is_hidden', false));
-                });
-        }
-        $this->columns = $query->get()->toArray();
+        $this->columns = TaskWorkflowGuard::orderedColumns($this->workspace->id, $this->isAdminOrLeader);
     }
 
     public function loadMembers() {
@@ -276,6 +269,7 @@ new #[Lazy] class extends Component {
                 'completed_at' => $isDoneCol ? now() : null,
                 'last_significant_update_at' => now(),
             ]);
+            TaskWorkflowGuard::stopActiveTimersIfEnteringLockedStage($t, $targetCol, (int) auth()->id());
             $t->recalculateLinkedKeyResults();
             $this->recordActivity($t->id, 'Memindahkan tugas (bulk) ke kolom ' . $targetCol['title']);
         }
@@ -323,13 +317,8 @@ new #[Lazy] class extends Component {
         }
 
         if (!$this->isAdminOrLeader) {
-            $query->whereHas('workspaceColumn', function ($q) {
-                $q->where('is_hidden', false)
-                    ->where(function ($p) {
-                        $p->whereNull('parent_id')
-                            ->orWhereHas('parent', fn ($pp) => $pp->where('is_hidden', false));
-                    });
-            });
+            $visibleColIds = collect($this->columns)->pluck('id')->all();
+            $query->whereIn('workspace_column_id', $visibleColIds);
         }
 
         // Non-admin/manager members only see tasks assigned to themselves
@@ -820,38 +809,32 @@ new #[Lazy] class extends Component {
     }
     // --------------------------------
 
+    private function evaluateMoveForBoard(Task $project, $newStatusId, bool $allowSameColumn = false): array
+    {
+        if ((int) $project->workspace_id !== (int) $this->workspace->id) {
+            return ['allowed' => false, 'reason' => 'Task tidak berada di workspace ini.', 'target_column' => null, 'warning_confirm' => null];
+        }
+
+        $user = auth()->user();
+        if (!$user) {
+            return ['allowed' => false, 'reason' => 'Sesi tidak valid.', 'target_column' => null, 'warning_confirm' => null];
+        }
+
+        $leafColumns = TaskWorkflowGuard::extractLeafColumnsFromArray($this->columns, $this->isAdminOrLeader);
+
+        return TaskWorkflowGuard::evaluateMove(
+            $project,
+            (int) $newStatusId,
+            $user,
+            $this->isAdminOrLeader,
+            $this->isObserver,
+            $allowSameColumn,
+            $leafColumns
+        );
+    }
+
     private function canMoveTask($project, $newStatusId) {
-        if ((int)$project->workspace_id !== (int)$this->workspace->id) return false;
-        if ($this->isObserver) return false;
-
-        $newColumn = collect($this->columns)->firstWhere('id', (int)$newStatusId);
-        if (!$newColumn) return false;
-
-        $isParentGroup = collect($this->columns)->where('parent_id', $newColumn['id'])->isNotEmpty();
-        if ($isParentGroup) return false;
-
-        if ($this->isAdminOrLeader) return true;
-
-        if ($newColumn['is_hidden'] ?? false) return false;
-
-        if (!$project->assignees()->where('user_id', auth()->id())->exists()) return false;
-
-        $oldColumn = collect($this->columns)->firstWhere('id', $project->workspace_column_id);
-
-        $oldType = $oldColumn['type'] ?? 'normal';
-        $newType = $newColumn['type'] ?? 'normal';
-
-        // Members cannot move out of or reorder inside Backlog, Review, Done, or Arsip
-        if (in_array($oldType, ['backlog', 'review', 'done', 'arsip'], true)) {
-            return false;
-        }
-
-        // Members cannot move INTO Backlog, Done, or Arsip
-        if (in_array($newType, ['backlog', 'done', 'arsip'], true) && (int)$project->workspace_column_id !== (int)$newStatusId) {
-            return false;
-        }
-
-        return true;
+        return $this->evaluateMoveForBoard($project, $newStatusId, true)['allowed'];
     }
 
     private function checkWipLimitWarning(array $targetColumn, int $newColumnId, int $movingCount = 1): void
@@ -885,8 +868,9 @@ new #[Lazy] class extends Component {
         foreach ($orderedIds as $index => $id) {
             $project = Task::where('workspace_id', $this->workspace->id)->find($id);
             if ($project) {
-                if (!$this->canMoveTask($project, $newStatus)) {
-                    \Flux::toast('Anda tidak memiliki izin memindahkan task ini.', variant: 'danger');
+                $moveEval = $this->evaluateMoveForBoard($project, $newStatus, true);
+                if (!$moveEval['allowed']) {
+                    \Flux::toast($moveEval['reason'] ?? 'Anda tidak memiliki izin memindahkan task ini.', variant: 'danger');
                     $hadBlockedMove = true;
                     continue;
                 }
@@ -911,6 +895,7 @@ new #[Lazy] class extends Component {
                 $project->update($updateData);
                 
                 if ($isNewColumn) {
+                    TaskWorkflowGuard::stopActiveTimersIfEnteringLockedStage($project, $targetColumn, (int) auth()->id());
                     $project->recalculateLinkedKeyResults();
                     $project->userReads()->syncWithoutDetaching([auth()->id() => ['last_read_at' => now()]]);
                 }
@@ -945,8 +930,9 @@ new #[Lazy] class extends Component {
         $assigneeIds = [];
 
         if ($project && (int)$project->workspace_column_id !== (int)$newStatus) {
-            if (!$this->canMoveTask($project, $newStatus)) {
-                \Flux::toast('Anda tidak memiliki izin memindahkan task ini.', variant: 'danger');
+            $moveEval = $this->evaluateMoveForBoard($project, $newStatus, false);
+            if (!$moveEval['allowed']) {
+                \Flux::toast($moveEval['reason'] ?? 'Anda tidak memiliki izin memindahkan task ini.', variant: 'danger');
                 $this->loadProjects();
                 $this->dispatch('kanban-reinit');
                 return;
@@ -957,6 +943,7 @@ new #[Lazy] class extends Component {
                 'last_significant_update_at' => now(),
                 'completed_at' => $isDoneColumn ? now() : null,
             ]);
+            TaskWorkflowGuard::stopActiveTimersIfEnteringLockedStage($project, $targetColumn, (int) auth()->id());
             $project->recalculateLinkedKeyResults();
             $project->userReads()->syncWithoutDetaching([auth()->id() => ['last_read_at' => now()]]);
             $assigneeIds = $project->assignees()->pluck('users.id')->toArray();

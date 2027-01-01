@@ -286,14 +286,15 @@
                     <div class="space-y-5">
 
                         <div>
-                            <h4 class="font-semibold text-zinc-800 dark:text-zinc-200 mb-2 flex items-center gap-1.5">📋 Sistem Kolom</h4>
-                            <p class="text-sm text-zinc-600 dark:text-zinc-400 mb-3">Kolom merepresentasikan tahapan/status pekerjaan. Setiap kolom memiliki tipe yang mengatur aturan perpindahan task:</p>
-                            <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                            <h4 class="font-semibold text-zinc-800 dark:text-zinc-200 mb-2 flex items-center gap-1.5">📋 Sistem Kolom & Aturan Perpindahan</h4>
+                            <p class="text-sm text-zinc-600 dark:text-zinc-400 mb-3">Kolom merepresentasikan tahapan/status pekerjaan. Setiap kolom memiliki tipe yang mengatur alur perpindahan tugas:</p>
+                            <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
                                 @foreach([
-                                    ['type' => 'Normal', 'desc' => 'Task bebas dipindah masuk/keluar oleh siapapun.', 'color' => 'zinc'],
-                                    ['type' => 'Backlog', 'desc' => 'Task hanya bisa ditarik keluar oleh Leader/Admin.', 'color' => 'blue'],
-                                    ['type' => 'Review', 'desc' => 'Task perlu persetujuan Leader sebelum lanjut.', 'color' => 'amber'],
-                                    ['type' => 'Done', 'desc' => 'Task terkunci — Member tidak bisa memindahkan masuk.', 'color' => 'green'],
+                                    ['type' => 'Normal', 'desc' => 'Member hanya bisa pindah 1 tahap bersebelahan (+1/-1) pada tugas miliknya; tidak bisa loncat kolom.'],
+                                    ['type' => 'Backlog', 'desc' => 'Task terkunci bagi Member — hanya Leader/Admin yang bisa memindah masuk atau menarik keluar.'],
+                                    ['type' => 'Review', 'desc' => 'Member harus melengkapi semua checklist sebelum masuk Review; setelah masuk, menunggu approval Leader.'],
+                                    ['type' => 'Done', 'desc' => 'Task selesai & terkunci — hanya Leader/Admin yang bisa memindahkan ke sini.'],
+                                    ['type' => 'Arsip', 'desc' => 'Penyimpanan arsip tersembunyi — hanya dapat diakses dan dikelola Leader/Admin.'],
                                 ] as $c)
                                 <div class="rounded-lg border border-zinc-200 dark:border-zinc-700 p-3 text-xs">
                                     <span class="font-bold text-zinc-800 dark:text-zinc-200">{{ $c['type'] }}</span>
@@ -301,6 +302,17 @@
                                 </div>
                                 @endforeach
                             </div>
+                        </div>
+
+                        <div>
+                            <h4 class="font-semibold text-zinc-800 dark:text-zinc-200 mb-2 flex items-center gap-1.5">🛡️ Pengaman Workflow (Guardrails)</h4>
+                            <ul class="text-sm text-zinc-600 dark:text-zinc-400 space-y-1 list-disc list-inside">
+                                <li><strong>Anti-Loncat Kolom (Member):</strong> Perpindahan melalui Drag &amp; Drop, <em>Pindah ke...</em>, maupun <em>Move to Column</em> dibatasi hanya ke 1 kolom bersebelahan sesuai urutan papan.</li>
+                                <li><strong>Dependency Blocked:</strong> Member tidak dapat memajukan task ke tahap berikutnya selama masih ada task blocker yang belum berstatus <em>Done</em>.</li>
+                                <li><strong>Syarat Checklist ke Review:</strong> Member wajib menyelesaikan seluruh subtask/checklist sebelum memindahkan task ke kolom bertipe <em>Review</em>.</li>
+                                <li><strong>Kolom Tersembunyi:</strong> Kolom bertanda tersembunyi (beserta seluruh sub-kolom di dalam grup tersembunyi) tidak dapat dilihat maupun diakses oleh Member.</li>
+                                <li><strong>Fleksibilitas Leader/Admin:</strong> Leader/Admin bebas memindahkan task lintas tahap, dengan dialog konfirmasi jika memindah ke <em>Done</em> saat checklist/blocker belum beres.</li>
+                            </ul>
                         </div>
 
                         <div>
@@ -323,8 +335,9 @@
                             </ul>
                         </div>
 
-                        <div class="rounded-lg bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800/50 p-3 text-xs text-indigo-800 dark:text-indigo-300">
-                            <strong>⚡ Otomatisasi:</strong> Jika sebuah task terhubung ke Key Result (OKR), memindahkannya ke kolom bertipe <strong>Done</strong> akan otomatis menambah nilai pencapaian Key Result tersebut!
+                        <div class="rounded-lg bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800/50 p-3 text-xs text-indigo-800 dark:text-indigo-300 space-y-1">
+                            <p><strong>⚡ Otomatisasi OKR:</strong> Jika sebuah task terhubung ke Key Result (OKR), memindahkannya ke kolom bertipe <strong>Done</strong> akan otomatis menghitung ulang progres Key Result tersebut.</p>
+                            <p><strong>⏱️ Auto-Stop Timer:</strong> Saat task dipindahkan ke kolom bertipe <strong>Review</strong>, <strong>Done</strong>, atau <strong>Arsip</strong>, timer yang masih aktif berjalan pada task tersebut otomatis dihentikan dan dicatat durasinya.</p>
                         </div>
                     </div>
                 </div>
@@ -344,7 +357,8 @@
                                 ['icon' => '💬', 'title' => 'Komentar & Mention', 'desc' => 'Diskusikan task bersama tim. Gunakan @Nama untuk men-tag rekan dan mengirim notifikasi.'],
                                 ['icon' => '📎', 'title' => 'Lampiran (Attachments)', 'desc' => 'Unggah file pendukung (gambar, dokumen, video) langsung di dalam task.'],
                                 ['icon' => '🔗', 'title' => 'Tautan (URLs)', 'desc' => 'Simpan link referensi, Google Drive, atau konten terkait agar mudah diakses tim.'],
-                                ['icon' => '⏱️', 'title' => 'Time Log', 'desc' => 'Catat jam kerja yang dihabiskan. Berguna untuk pelaporan dan evaluasi produktivitas.'],
+                                ['icon' => '⏱️', 'title' => 'Time Log', 'desc' => 'Catat jam kerja yang dihabiskan. Timer aktif otomatis berhenti dan tercatat saat task dipindah ke Review, Done, atau Arsip.'],
+                                ['icon' => '🔗', 'title' => 'Bagikan & Deep-Link Tugas', 'desc' => 'Gunakan tombol Share di header modal untuk menyalin tautan langsung (?task=ID), judul + link, atau ID tugas agar rekan langsung membuka task terkait.'],
                                 ['icon' => '🎯', 'title' => 'Kaitkan ke Key Result', 'desc' => 'Hubungkan task ke salah satu Key Result OKR. Saat task selesai, progress KR otomatis bertambah.'],
                             ] as $item)
                             <div class="flex gap-3 p-3 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50/50 dark:bg-zinc-800/30">
