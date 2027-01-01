@@ -515,6 +515,7 @@ new #[Lazy] class extends Component {
         
         $this->loadColumns();
         $this->dispatch('kanban-reinit');
+        $this->dispatch('close-add-column-modal');
         WorkspaceTaskUpdated::safeDispatch($this->workspace->id, 'column_added', [
             'user' => auth()->user()->name,
             'user_avatar' => auth()->user()->avatar ? \Illuminate\Support\Facades\Storage::url(auth()->user()->avatar) : null,
@@ -772,6 +773,7 @@ new #[Lazy] class extends Component {
         
         $this->loadColumns();
         $this->dispatch('kanban-reinit');
+        $this->dispatch('close-add-column-modal');
 
         return true;
     }
@@ -1426,6 +1428,12 @@ new #[Lazy] class extends Component {
             <div class="relative" x-data="{ showMobileMenu: false }" @click.outside="showMobileMenu = false">
                 <flux:button type="button" @click="showMobileMenu = !showMobileMenu" variant="subtle" size="sm" icon="ellipsis-horizontal" title="Menu Lainnya" />
                 <div x-show="showMobileMenu" x-transition.opacity x-cloak class="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-xl p-2 z-[9999] space-y-1">
+                    @if($isAdminOrLeader)
+                    <button type="button" @click="$flux.modal('add-column-modal').show(); showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg transition-colors">
+                        <flux:icon.plus-circle class="w-4 h-4 shrink-0" />
+                        <span>Tambah Kolom Baru</span>
+                    </button>
+                    @endif
                     <button type="button" wire:click="$set('showOkrModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
                         <flux:icon.flag class="w-4 h-4 text-indigo-500 shrink-0" />
                         <span>OKR</span>
@@ -1772,6 +1780,36 @@ new #[Lazy] class extends Component {
 
 {{-- Task Detail Modal Component --}}
 <livewire:workspace.task-detail-modal :workspace="$workspace" />
+
+    @if($isAdminOrLeader)
+    {{-- Quick Add Column Modal (memudahkan tambah kolom di HP/Tablet tanpa scroll ke kanan) --}}
+    <flux:modal name="add-column-modal" class="w-full max-w-sm" @close-add-column-modal.window="$flux.modal('add-column-modal').close()">
+        <div class="space-y-4 p-1">
+            <div class="border-b border-zinc-200 dark:border-zinc-700 pb-2.5">
+                <h2 class="text-base font-bold text-zinc-900 dark:text-zinc-100">Tambah Kolom Baru</h2>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Kolom baru ditambahkan di sisi kanan board.</p>
+            </div>
+            <flux:input wire:model="newColumnTitle" label="Nama Kolom" placeholder="Contoh: Shooting, Revisi..." wire:keydown.enter="addNewColumn" autofocus />
+
+            <div>
+                <p class="text-xs font-semibold text-zinc-600 dark:text-zinc-300 mb-2">Warna Badge</p>
+                <div class="flex flex-wrap gap-2 items-center">
+                    @foreach(['slate' => '#64748b', 'red' => '#ef4444', 'orange' => '#f97316', 'amber' => '#f59e0b', 'green' => '#22c55e', 'cyan' => '#06b6d4', 'blue' => '#3b82f6', 'indigo' => '#6366f1', 'purple' => '#a855f7', 'pink' => '#ec4899'] as $name => $hex)
+                        <label class="cursor-pointer relative">
+                            <input type="radio" wire:model="newColumnColor" value="{{ $name }}" class="peer sr-only">
+                            <div class="w-6 h-6 rounded-full ring-2 ring-offset-2 ring-transparent peer-checked:ring-indigo-500 dark:ring-offset-zinc-900 transition-all" style="background-color: {{ $hex }}"></div>
+                        </label>
+                    @endforeach
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+                <flux:button @click="$flux.modal('add-column-modal').close()" variant="ghost" size="sm">Batal</flux:button>
+                <flux:button wire:click="addNewColumn" variant="primary" size="sm">Buat Kolom</flux:button>
+            </div>
+        </div>
+    </flux:modal>
+    @endif
 
     {{-- Edit Column Modal --}}
     <flux:modal name="edit-column" class="md:max-w-xl" @close-edit-column-modal.window="$flux.modal('edit-column').close()">

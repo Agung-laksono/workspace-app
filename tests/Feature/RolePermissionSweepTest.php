@@ -115,6 +115,7 @@ class RolePermissionSweepTest extends TestCase
             ->assertDontSee('Filter Tugas Saya')
             ->assertDontSee('admin-secret@example.com')
             ->assertDontSee('showAddTask(' . $todoCol->id . ')', false)
+            ->assertDontSee('Tambah Kolom Baru')
             ->call('openAnalyticsModal')
             ->assertSet('showAnalyticsModal', false)
             ->call('move', $task->id, $arsipCol->id)
@@ -130,6 +131,7 @@ class RolePermissionSweepTest extends TestCase
         Livewire::withoutLazyLoading();
         Volt::test('workspace.board-kanban', ['workspace' => $ws])
             ->assertSee('showAddTask(\'' . $todoCol->id . '\')', false)
+            ->assertSee('Tambah Kolom Baru')
             ->call('updateRole', $admin->id, 'member')
             ->call('removeMember', $admin->id);
 

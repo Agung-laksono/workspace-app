@@ -2685,37 +2685,7 @@ new class extends Component {
                 @endif
 
                 {{-- Main Scrollable Content (Normal single-column vs 2-grid Fullscreen on Tablet & PC) --}}
-                <div x-data="{
-                        activeTab: 'work',
-                        tabBarHeight: 44,
-                        _tabRo: null,
-                        syncTabBarHeight() {
-                            if (this.$refs.taskTabBar) {
-                                const h = Math.round(this.$refs.taskTabBar.getBoundingClientRect().height);
-                                if (h > 0) this.tabBarHeight = h;
-                            }
-                        },
-                        init() {
-                            this.$nextTick(() => {
-                                this.syncTabBarHeight();
-                                if (this.$refs.taskTabBar && window.ResizeObserver) {
-                                    this._tabRo = new ResizeObserver(() => this.syncTabBarHeight());
-                                    this._tabRo.observe(this.$refs.taskTabBar);
-                                }
-                            });
-                        },
-                        destroy() {
-                            if (this._tabRo) {
-                                this._tabRo.disconnect();
-                                this._tabRo = null;
-                            }
-                        }
-                     }"
-                     @task-loaded.window="activeTab = 'work'; $nextTick(() => syncTabBarHeight())"
-                     @resize.window="syncTabBarHeight()"
-                     x-on:switch-task-tab.window="activeTab = $event.detail"
-                     @focus-comment-textarea.window="activeTab = 'comments'"
-                     @scroll="if (!isFullscreen) isScrolled = $el.scrollTop > 8"
+                <div @scroll="if (!isFullscreen) isScrolled = $el.scrollTop > 8"
                      :class="isFullscreen ? 'flex-1 min-h-0 overflow-y-auto sm:overflow-hidden px-3 sm:px-0 pb-4 sm:pb-0 sm:flex sm:flex-col custom-scrollbar' : 'flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 pb-4 sm:pb-6 custom-scrollbar'">
 
                     <div :class="isFullscreen ? 'space-y-3 sm:space-y-0 sm:grid sm:grid-cols-12 sm:grid-rows-[minmax(0,1fr)] sm:flex-1 sm:min-h-0 sm:h-full' : 'space-y-3 sm:space-y-8'">
@@ -3446,149 +3416,90 @@ new class extends Component {
                         </div>
                     </div>
 
-                    {{-- Tab Bar (Desktop & Mobile Sticky Compact) --}}
-                    <div x-ref="taskTabBar"
-                         :class="isScrolled ? 'border-b border-zinc-200/80 dark:border-zinc-800' : 'border-y border-zinc-200/80 dark:border-zinc-800'"
-                         class="flex sticky top-0 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-1.5 sm:py-2 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm items-center gap-1 sm:gap-1.5 overflow-x-auto hide-scroll">
-                        <button type="button"
-                                @click="activeTab = 'work'"
-                                :class="activeTab === 'work' ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'"
-                                class="inline-flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg border text-[11px] sm:text-xs font-semibold transition-all shrink-0 cursor-pointer">
-                            <flux:icon.check-circle class="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                            <span>Checklist</span>
-                            @if($subtaskTotalCount > 0)
-                                <span class="px-1 sm:px-1.5 py-0.2 sm:py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold bg-white/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 tabular-nums">
-                                    {{ $subtaskTotalCount }}
-                                </span>
-                            @endif
-                        </button>
-
-                        <button type="button"
-                                @click="activeTab = 'attachments'"
-                                :class="activeTab === 'attachments' ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'"
-                                class="inline-flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg border text-[11px] sm:text-xs font-semibold transition-all shrink-0 cursor-pointer">
-                            <flux:icon.paper-clip class="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                            <span>Lampiran</span>
-                            @if(($attachmentsTotalCount + $urlsTotalCount) > 0)
-                                <span class="px-1 sm:px-1.5 py-0.2 sm:py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold bg-white/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 tabular-nums">
-                                    {{ $attachmentsTotalCount + $urlsTotalCount }}
-                                </span>
-                            @endif
-                        </button>
-
-                        <button type="button"
-                                wire:key="tab-timer-badge-{{ $selectedProject['id'] }}-{{ $myActiveTimer ? 'run-' . $myActiveTimer['id'] : 'idle' }}-{{ $completedTimeMinutes }}"
-                                x-data="liveTaskTimer({{ $activeStartMs ?? 'null' }}, {{ $serverNowMs }}, {{ $completedTimeMinutes }})"
-                                @click="activeTab = 'time'"
-                                :class="activeTab === 'time' ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/60 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'"
-                                class="inline-flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg border text-[11px] sm:text-xs font-semibold transition-all shrink-0 cursor-pointer">
-                            <flux:icon.clock class="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                            <span class="hidden sm:inline">Time Tracking</span>
-                            <span class="sm:hidden">Timer</span>
-                            @if($myActiveTimer)
-                                <span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-rose-500 animate-pulse" title="Timer berjalan"></span>
-                            @endif
-                            <span class="px-1 sm:px-1.5 py-0.2 sm:py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold bg-white/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 tabular-nums"
-                                  x-text="totalSummary()">
-                                {{ $completedTimeMinutes > 0 ? "{$loggedHours}j {$loggedRemainder}m" : '0m' }}
-                            </span>
-                        </button>
-
-                        <button type="button"
-                                @click="activeTab = 'comments'"
-                                :class="activeTab === 'comments' ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'"
-                                class="inline-flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg border text-[11px] sm:text-xs font-semibold transition-all shrink-0 cursor-pointer">
-                            <flux:icon.chat-bubble-left-right class="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                            <span>Komentar</span>
-                            @if($commentsTotalCount > 0)
-                                <span class="px-1 sm:px-1.5 py-0.2 sm:py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold bg-white/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 tabular-nums">
-                                    {{ $commentsTotalCount }}
-                                </span>
-                            @endif
-                        </button>
-                    </div>
-
-                    {{-- TAB 1: Checklist --}}
-                    <div x-show="activeTab === 'work'" class="space-y-4 sm:space-y-8 pt-1 sm:pt-0 sm:pb-6">
-                    {{-- 4. Checklist --}}
-                    <div class="space-y-3 sm:space-y-4" x-data="{ localHideCompleted: false }">
-                        <div class="sticky top-[42px] sm:top-[46px] z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-1.5 sm:py-2.5 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-b border-zinc-200/70 dark:border-zinc-800 shadow-[0_2px_8px_-4px_rgba(0,0,0,0.06)]"
-                             :style="`top: ${tabBarHeight}px;`">
-                            <div class="flex items-start gap-4">
-                                <div class="hidden sm:block mt-0.5 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm shrink-0">
-                                    <flux:icon.check-circle class="w-5 h-5" />
-                                </div>
-                                <div class="flex-1 min-w-0 space-y-1.5 sm:space-y-2.5">
-                                    <div class="flex items-center justify-between gap-2" id="checklist-section">
-                                        <div class="flex items-center gap-2 min-w-0">
-                                            <flux:icon.check-circle class="w-4 h-4 text-zinc-400 sm:hidden shrink-0" />
-                                            <h3 class="text-sm sm:text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">Checklist</h3>
-                                        </div>
-                                        <div class="flex gap-1.5 sm:gap-2 shrink-0">
-                                            @php
-                                                $checklistTemplates = collect();
-                                                if ($selectedProject && $isAdminOrLeader) {
-                                                    $checklistTemplates = \App\Models\ChecklistTemplate::where('workspace_id', $workspace['id'])
-                                                        ->orderBy('name')
-                                                        ->get(['id', 'name', 'item_count', 'created_by']);
-                                                }
-                                            @endphp
-                                            @if($isAdminOrLeader)
-                                            <flux:dropdown position="bottom end">
-                                                <flux:button variant="subtle" size="sm" icon="rectangle-stack" class="bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 border-none rounded-lg transition-all shadow-sm">
-                                                    Template
-                                                </flux:button>
-                                                <flux:menu class="max-h-72 overflow-y-auto w-72">
-                                                    <flux:menu.heading>Template Checklist</flux:menu.heading>
-                                                    @forelse($checklistTemplates as $tpl)
-                                                        <div class="flex items-center gap-1 pr-1">
-                                                            <flux:menu.item wire:click="applyChecklistTemplate({{ $tpl->id }})" icon="document-duplicate" class="flex-1 min-w-0">
-                                                                <div class="flex items-center justify-between gap-2 w-full">
-                                                                    <span class="truncate">{{ $tpl->name }}</span>
-                                                                    <span class="text-[10px] text-zinc-400 shrink-0 tabular-nums">{{ $tpl->item_count }} item</span>
-                                                                </div>
-                                                            </flux:menu.item>
-                                                            @if($isAdminOrLeader)
-                                                                <button type="button"
-                                                                        wire:click.stop="deleteChecklistTemplate({{ $tpl->id }})"
-                                                                        wire:confirm="Hapus template '{{ $tpl->name }}'?"
-                                                                        title="Hapus template"
-                                                                        class="p-1.5 rounded-md text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors shrink-0">
-                                                                    <flux:icon.trash class="w-3.5 h-3.5" />
-                                                                </button>
-                                                            @endif
-                                                        </div>
-                                                    @empty
-                                                        <div class="px-3 py-2 text-xs text-zinc-400 italic">Belum ada template tersimpan.</div>
-                                                    @endforelse
-
-                                                    @if($isAdminOrLeader && !empty($selectedProject['subtasks']))
-                                                        <flux:menu.separator />
-                                                        <flux:menu.item icon="bookmark-square" x-on:click="$flux.modal('save-checklist-template-modal').show()" class="text-indigo-600 dark:text-indigo-400 font-medium">
-                                                            Simpan checklist ini sebagai template
-                                                        </flux:menu.item>
-                                                    @endif
-                                                </flux:menu>
-                                            </flux:dropdown>
-                                            @endif
-                                            
-                                            <flux:button type="button" @click="localHideCompleted = !localHideCompleted" variant="subtle" size="sm" class="bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 border-none rounded-lg transition-all shadow-sm px-2.5 sm:w-32 justify-center text-xs">
-                                                <span x-text="localHideCompleted ? 'Show completed' : 'Hide completed'" class="hidden sm:inline"></span>
-                                                <span x-text="localHideCompleted ? 'Show' : 'Hide'" class="sm:hidden"></span>
+                    {{-- 4. Checklist (Single-path scroll + Sticky Progress Bar only) --}}
+                    <div class="space-y-3 sm:space-y-4 pt-3 sm:pt-4 border-t border-zinc-100 dark:border-zinc-800" x-data="{ localHideCompleted: false }">
+                        <div class="flex items-start gap-4" id="checklist-section">
+                            <div class="hidden sm:block mt-0.5 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm shrink-0">
+                                <flux:icon.check-circle class="w-5 h-5" />
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <flux:icon.check-circle class="w-4 h-4 text-zinc-400 sm:hidden shrink-0" />
+                                        <h3 class="text-sm sm:text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">Checklist</h3>
+                                        @if($subtaskTotalCount > 0)
+                                            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 tabular-nums">
+                                                {{ $subtaskTotalCount }}
+                                            </span>
+                                        @endif
+                                    </div>
+                                    <div class="flex gap-1.5 sm:gap-2 shrink-0">
+                                        @php
+                                            $checklistTemplates = collect();
+                                            if ($selectedProject && $isAdminOrLeader) {
+                                                $checklistTemplates = \App\Models\ChecklistTemplate::where('workspace_id', $workspace['id'])
+                                                    ->orderBy('name')
+                                                    ->get(['id', 'name', 'item_count', 'created_by']);
+                                            }
+                                        @endphp
+                                        @if($isAdminOrLeader)
+                                        <flux:dropdown position="bottom end">
+                                            <flux:button variant="subtle" size="sm" icon="rectangle-stack" class="bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 border-none rounded-lg transition-all shadow-sm">
+                                                Template
                                             </flux:button>
-                                        </div>
+                                            <flux:menu class="max-h-72 overflow-y-auto w-72">
+                                                <flux:menu.heading>Template Checklist</flux:menu.heading>
+                                                @forelse($checklistTemplates as $tpl)
+                                                    <div class="flex items-center gap-1 pr-1">
+                                                        <flux:menu.item wire:click="applyChecklistTemplate({{ $tpl->id }})" icon="document-duplicate" class="flex-1 min-w-0">
+                                                            <div class="flex items-center justify-between gap-2 w-full">
+                                                                <span class="truncate">{{ $tpl->name }}</span>
+                                                                <span class="text-[10px] text-zinc-400 shrink-0 tabular-nums">{{ $tpl->item_count }} item</span>
+                                                            </div>
+                                                        </flux:menu.item>
+                                                        @if($isAdminOrLeader)
+                                                            <button type="button"
+                                                                    wire:click.stop="deleteChecklistTemplate({{ $tpl->id }})"
+                                                                    wire:confirm="Hapus template '{{ $tpl->name }}'?"
+                                                                    title="Hapus template"
+                                                                    class="p-1.5 rounded-md text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors shrink-0">
+                                                                <flux:icon.trash class="w-3.5 h-3.5" />
+                                                            </button>
+                                                        @endif
+                                                    </div>
+                                                @empty
+                                                    <div class="px-3 py-2 text-xs text-zinc-400 italic">Belum ada template tersimpan.</div>
+                                                @endforelse
+
+                                                @if($isAdminOrLeader && !empty($selectedProject['subtasks']))
+                                                    <flux:menu.separator />
+                                                    <flux:menu.item icon="bookmark-square" x-on:click="$flux.modal('save-checklist-template-modal').show()" class="text-indigo-600 dark:text-indigo-400 font-medium">
+                                                        Simpan checklist ini sebagai template
+                                                    </flux:menu.item>
+                                                @endif
+                                            </flux:menu>
+                                        </flux:dropdown>
+                                        @endif
+                                        
+                                        <flux:button type="button" @click="localHideCompleted = !localHideCompleted" variant="subtle" size="sm" class="bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 border-none rounded-lg transition-all shadow-sm px-2.5 sm:w-32 justify-center text-xs">
+                                            <span x-text="localHideCompleted ? 'Show completed' : 'Hide completed'" class="hidden sm:inline"></span>
+                                            <span x-text="localHideCompleted ? 'Show' : 'Hide'" class="sm:hidden"></span>
+                                        </flux:button>
                                     </div>
-                                    
-                                    @php
-                                        $progress = $this->getSubtaskProgress();
-                                    @endphp
-                                    
-                                    <div class="flex items-center gap-4 relative">
-                                        <div class="text-[13px] font-bold {{ $progress == 100 ? 'text-emerald-500 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400' }} w-10 text-right tabular-nums transition-colors duration-500">{{ $progress }}%</div>
-                                        <div class="flex-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-full h-2 shadow-inner overflow-hidden border border-zinc-200/50 dark:border-zinc-700/50 relative">
-                                            <div class="absolute inset-y-0 left-0 {{ $progress == 100 ? 'bg-gradient-to-r from-emerald-400 to-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]' : 'bg-gradient-to-r from-indigo-500 to-indigo-400 shadow-[0_0_10px_rgba(99,102,241,0.3)]' }} rounded-full transition-all duration-700 ease-[cubic-bezier(0.34,1.56,0.64,1)]" style="width: {{ $progress }}%"></div>
-                                        </div>
-                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @php
+                            $progress = $this->getSubtaskProgress();
+                        @endphp
+
+                        {{-- Sticky Progress Bar Only (sticks at top-0 until end of checklist / entering next section) --}}
+                        <div class="sticky top-0 z-20 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-b border-zinc-200/70 dark:border-zinc-800 shadow-[0_2px_8px_-4px_rgba(0,0,0,0.06)]">
+                            <div class="sm:pl-[52px] flex items-center gap-3 sm:gap-4 relative">
+                                <div class="text-xs sm:text-[13px] font-bold {{ $progress == 100 ? 'text-emerald-500 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400' }} w-9 sm:w-10 text-right tabular-nums transition-colors duration-500">{{ $progress }}%</div>
+                                <div class="flex-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-full h-2 shadow-inner overflow-hidden border border-zinc-200/50 dark:border-zinc-700/50 relative">
+                                    <div class="absolute inset-y-0 left-0 {{ $progress == 100 ? 'bg-gradient-to-r from-emerald-400 to-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]' : 'bg-gradient-to-r from-indigo-500 to-indigo-400 shadow-[0_0_10px_rgba(99,102,241,0.3)]' }} rounded-full transition-all duration-700 ease-[cubic-bezier(0.34,1.56,0.64,1)]" style="width: {{ $progress }}%"></div>
                                 </div>
                             </div>
                         </div>
@@ -3622,10 +3533,9 @@ new class extends Component {
                             </div>
                         </div>
                     </div>
-                    </div>
 
-                    {{-- TAB 2: Lampiran & Tautan --}}
-                    <div x-show="activeTab === 'attachments'" class="space-y-5 sm:space-y-8 pt-1 sm:pt-0 sm:pb-6">
+                    {{-- 5. Attachments & URLs --}}
+                    <div class="space-y-5 sm:space-y-6 pt-3 sm:pt-4 border-t border-zinc-100 dark:border-zinc-800">
                     {{-- 5. Attachments --}}
                     <div class="flex items-start gap-4">
                         <div class="hidden sm:block mt-1 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm">
@@ -3750,11 +3660,10 @@ new class extends Component {
                     @endif
                     </div>
 
-                    {{-- TAB 3: Time Tracking (Append-Only + Live Alpine Stopwatch) --}}
-                    <div x-show="activeTab === 'time'"
-                         wire:key="time-section-timer-{{ $selectedProject['id'] }}-{{ $myActiveTimer ? 'run-' . $myActiveTimer['id'] : 'idle' }}-{{ $completedTimeMinutes }}"
+                    {{-- 6. Time Tracking (Append-Only + Live Alpine Stopwatch) --}}
+                    <div wire:key="time-section-timer-{{ $selectedProject['id'] }}-{{ $myActiveTimer ? 'run-' . $myActiveTimer['id'] : 'idle' }}-{{ $completedTimeMinutes }}"
                          x-data="liveTaskTimer({{ $activeStartMs ?? 'null' }}, {{ $serverNowMs }}, {{ $completedTimeMinutes }})"
-                         class="pt-1 sm:pt-0 sm:pb-6">
+                         class="pt-3 sm:pt-4 border-t border-zinc-100 dark:border-zinc-800">
                     <div class="flex items-start gap-4">
                         <div class="hidden sm:block mt-1 p-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 shadow-sm">
                             <flux:icon.clock class="w-5 h-5" />
@@ -3872,8 +3781,8 @@ new class extends Component {
                     </div>
                     </div>
 
-                    {{-- TAB 4: Activity & Comments --}}
-                    <div x-show="activeTab === 'comments'" class="pt-1 sm:pt-0">
+                    {{-- 7. Activity & Comments --}}
+                    <div class="pt-3 sm:pt-4 border-t border-zinc-100 dark:border-zinc-800">
                     @include('livewire.workspace.partials.project-activity')
                     </div>
                     </div>
