@@ -215,6 +215,11 @@ new class extends Component {
             ],
         ];
     }
+
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'okr-kpi']);
+    }
 }
 ?>
 
@@ -227,7 +232,7 @@ new class extends Component {
                 <p class="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">Pantau dan kelola metrik kinerja utama.</p>
             </div>
             @if($this->isAdminOrLeader)
-            <flux:button wire:click="$set('showForm', true)" variant="primary" icon="plus" size="sm">
+            <flux:button type="button" @click="$flux.modal('kpi-form-modal').show()" variant="primary" icon="plus" size="sm">
                 <span class="hidden sm:inline">Tambah KPI</span>
                 <span class="sm:hidden">Tambah</span>
             </flux:button>
@@ -282,7 +287,7 @@ new class extends Component {
             <h3 class="text-lg font-semibold text-zinc-800 dark:text-zinc-200 mb-2">Belum ada KPI</h3>
             <p class="text-sm text-zinc-500 dark:text-zinc-400 max-w-sm mb-6">Tambahkan indikator kinerja untuk mengukur pencapaian tim secara terukur.</p>
             @if($this->isAdminOrLeader)
-            <flux:button wire:click="$set('showForm', true)" variant="primary" icon="plus">Tambah KPI Pertama</flux:button>
+            <flux:button type="button" @click="$flux.modal('kpi-form-modal').show()" variant="primary" icon="plus">Tambah KPI Pertama</flux:button>
             @endif
         </div>
         @else
@@ -369,7 +374,7 @@ new class extends Component {
 
     @if($this->isAdminOrLeader)
     {{-- KPI Modal --}}
-    <flux:modal wire:model="showForm" class="max-w-lg w-full">
+    <flux:modal name="kpi-form-modal" wire:model="showForm" class="max-w-lg w-full">
         <div class="p-6">
             <h3 class="text-lg font-bold text-zinc-900 dark:text-white mb-5">
                 {{ $editingKpi ? 'Edit KPI' : 'Tambah KPI Baru' }}
@@ -409,7 +414,9 @@ new class extends Component {
                 @endif
 
                 <div class="flex justify-end gap-3 pt-2">
-                    <flux:button type="button" wire:click="resetForm" variant="ghost">Batal</flux:button>
+                    <flux:modal.close>
+                        <flux:button type="button" @click="$wire.resetForm()" variant="ghost">Batal</flux:button>
+                    </flux:modal.close>
                     <flux:button type="submit" variant="primary">{{ $editingKpi ? 'Simpan Perubahan' : 'Tambah KPI' }}</flux:button>
                 </div>
             </form>

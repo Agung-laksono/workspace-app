@@ -1,68 +1,78 @@
 <?php
 
+use Livewire\Attributes\On;
+use Livewire\Volt\Component;
 use Spatie\Permission\Models\Role;
-use function Livewire\Volt\{state, on};
 
-state([
-    'newRoleName' => '',
-    'editRoleId' => null,
-    'editRoleName' => '',
-]);
+new class extends Component {
+    public string $newRoleName = '';
+    public $editRoleId = null;
+    public string $editRoleName = '';
 
-$getRoles = function () {
-    abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('roles.view'), 403);
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'okr-kpi']);
+    }
 
-    return Role::where('name', '!=', 'Super Admin')
-        ->withCount('permissions')
-        ->get();
-};
+    public function getRoles()
+    {
+        abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('roles.view'), 403);
 
-$createRole = function () {
-    abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('roles.create'), 403);
+        return Role::where('name', '!=', 'Super Admin')
+            ->withCount('permissions')
+            ->get();
+    }
 
-    $this->validate([
-        'newRoleName' => 'required|string|max:255|unique:roles,name',
-    ]);
+    public function createRole(): void
+    {
+        abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('roles.create'), 403);
 
-    abort_if(strtolower(trim($this->newRoleName)) === 'super admin', 403);
+        $this->validate([
+            'newRoleName' => 'required|string|max:255|unique:roles,name',
+        ]);
 
-    Role::create(['name' => trim($this->newRoleName)]);
+        abort_if(strtolower(trim($this->newRoleName)) === 'super admin', 403);
 
-    $this->newRoleName = '';
-    \Flux::toast('Jabatan baru berhasil ditambahkan!');
-    \Flux::modal('create-role-modal')->close();
-};
+        Role::create(['name' => trim($this->newRoleName)]);
 
-$openEditModal = function ($id) {
-    abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('roles.update'), 403);
+        $this->newRoleName = '';
+        \Flux::toast('Jabatan baru berhasil ditambahkan!');
+        \Flux::modal('create-role-modal')->close();
+    }
 
-    $role = Role::findOrFail($id);
-    abort_if($role->name === 'Super Admin', 403);
-    $this->editRoleId = $role->id;
-    $this->editRoleName = $role->name;
-    \Flux::modal('edit-role-modal')->show();
-};
+    public function openEditModal($id): void
+    {
+        abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('roles.update'), 403);
 
-$updateRole = function () {
-    abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('roles.update'), 403);
+        $role = Role::findOrFail($id);
+        abort_if($role->name === 'Super Admin', 403);
+        $this->editRoleId = $role->id;
+        $this->editRoleName = $role->name;
+        \Flux::modal('edit-role-modal')->show();
+    }
 
-    $this->validate([
-        'editRoleName' => 'required|string|max:255|unique:roles,name,'.$this->editRoleId,
-    ]);
+    public function updateRole(): void
+    {
+        abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('roles.update'), 403);
 
-    $role = Role::findOrFail($this->editRoleId);
-    abort_if($role->name === 'Super Admin' || strtolower(trim($this->editRoleName)) === 'super admin', 403);
-    $role->update(['name' => trim($this->editRoleName)]);
+        $this->validate([
+            'editRoleName' => 'required|string|max:255|unique:roles,name,'.$this->editRoleId,
+        ]);
 
-    \Flux::toast('Nama jabatan berhasil diperbarui!');
-    \Flux::modal('edit-role-modal')->close();
-};
+        $role = Role::findOrFail($this->editRoleId);
+        abort_if($role->name === 'Super Admin' || strtolower(trim($this->editRoleName)) === 'super admin', 403);
+        $role->update(['name' => trim($this->editRoleName)]);
 
-on(['permissions-updated' => function () {
-    // Re-render
-}]);
+        \Flux::toast('Nama jabatan berhasil diperbarui!');
+        \Flux::modal('edit-role-modal')->close();
+    }
 
-?>
+    #[On('permissions-updated')]
+    public function refreshFromPermissions(): void
+    {
+        // Re-render
+    }
+}; ?>
 
 <div>
     <div class="mb-6 flex justify-between items-center">

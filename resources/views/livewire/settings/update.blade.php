@@ -1,9 +1,10 @@
 <?php
 
 use App\Services\AppUpdaterService;
+use Livewire\Attributes\Lazy;
 use Livewire\Volt\Component;
 
-new class extends Component {
+new #[Lazy] class extends Component {
     public string $repo = '';
     public string $branch = 'main';
     public string $mode = 'auto';
@@ -20,6 +21,11 @@ new class extends Component {
     public ?array $updateResult = null;
     public ?string $checkError = null;
     public ?string $lastCheckedAt = null;
+
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'settings']);
+    }
 
     public function mount(): void
     {

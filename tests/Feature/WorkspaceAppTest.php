@@ -70,6 +70,8 @@ class WorkspaceAppTest extends TestCase
 
     public function test_manager_can_create_workspace_and_member_cannot(): void
     {
+        Livewire::withoutLazyLoading();
+
         $member = User::factory()->create();
         $member->assignRole('Member');
 
@@ -83,6 +85,7 @@ class WorkspaceAppTest extends TestCase
         $manager->assignRole('Manager');
 
         $this->actingAs($manager);
+        Livewire::withoutLazyLoading();
         Livewire::test(BoardList::class)
             ->set('newWorkspaceName', 'Product Roadmap')
             ->set('newWorkspaceDescription', 'Roadmap deskripsi')

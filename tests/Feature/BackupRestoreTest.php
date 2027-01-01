@@ -9,6 +9,7 @@ use App\Services\BackupService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 use Livewire\Volt\Volt;
 use RuntimeException;
 use Tests\TestCase;
@@ -25,6 +26,7 @@ class BackupRestoreTest extends TestCase
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
         Storage::fake('public');
+        Livewire::withoutLazyLoading();
     }
 
     protected function tearDown(): void
@@ -47,6 +49,7 @@ class BackupRestoreTest extends TestCase
         $this->get(route('settings.backup'))->assertRedirect(route('workspaces.index'));
         $this->get(route('settings.backup.download', ['filename' => 'backup-test.zip']))->assertRedirect(route('workspaces.index'));
 
+        Livewire::withoutLazyLoading();
         Volt::test('settings.backup')->assertForbidden();
     }
 
@@ -65,6 +68,7 @@ class BackupRestoreTest extends TestCase
         $this->actingAs($admin);
         $this->get(route('settings.backup'))->assertOk()->assertSee('Backup & Restore');
 
+        Livewire::withoutLazyLoading();
         $component = Volt::test('settings.backup')->call('createBackup', false);
         $backups = $component->get('backups');
         $this->assertNotEmpty($backups);

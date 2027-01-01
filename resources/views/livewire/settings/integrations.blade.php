@@ -3,9 +3,10 @@
 use App\Models\Setting;
 use App\Services\BeamsService;
 use Illuminate\Support\Facades\Cache;
+use Livewire\Attributes\Lazy;
 use Livewire\Volt\Component;
 
-new class extends Component {
+new #[Lazy] class extends Component {
     public string $pusherAppId = '';
     public string $pusherKey = '';
     public string $pusherSecret = '';
@@ -16,6 +17,11 @@ new class extends Component {
 
     public ?string $channelsTestStatus = null;
     public ?string $beamsTestStatus = null;
+
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'settings']);
+    }
 
     public function mount(): void
     {

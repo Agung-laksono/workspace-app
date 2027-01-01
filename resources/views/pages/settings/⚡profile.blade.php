@@ -5,11 +5,12 @@ use App\Support\ImageUploadHelper;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Attributes\Lazy;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
-new #[Title('Profile settings')] class extends Component {
+new #[Lazy] #[Title('Profile settings')] class extends Component {
     use ProfileValidationRules;
     use WithFileUploads;
 
@@ -17,6 +18,11 @@ new #[Title('Profile settings')] class extends Component {
     public string $username = '';
     public string $email = '';
     public $photo;
+
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'settings']);
+    }
 
     public function mount(): void
     {

@@ -1,9 +1,14 @@
 <?php
 
+use Livewire\Attributes\Lazy;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Appearance settings')] class extends Component {
+new #[Lazy] #[Title('Appearance settings')] class extends Component {
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'settings']);
+    }
 }; ?>
 
 <section class="w-full">

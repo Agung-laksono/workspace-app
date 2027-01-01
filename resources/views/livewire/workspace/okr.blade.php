@@ -223,6 +223,11 @@ new class extends Component {
             'statusOptions' => ['draft' => 'Draft', 'on_track' => 'On Track', 'at_risk' => 'At Risk', 'achieved' => 'Achieved', 'failed' => 'Failed'],
         ];
     }
+
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'okr-kpi']);
+    }
 }
 ?>
 
@@ -235,7 +240,7 @@ new class extends Component {
                 <p class="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">Kelola target dan capaian utama tim Anda.</p>
             </div>
             @if($this->isAdminOrLeader)
-            <flux:button wire:click="$set('showObjectiveForm', true)" variant="primary" icon="plus" size="sm">
+            <flux:button type="button" @click="$flux.modal('okr-objective-modal').show()" variant="primary" icon="plus" size="sm">
                 <span class="hidden sm:inline">Tambah Objective</span>
                 <span class="sm:hidden">Tambah</span>
             </flux:button>
@@ -280,7 +285,7 @@ new class extends Component {
             <h3 class="text-lg font-semibold text-zinc-800 dark:text-zinc-200 mb-2">Belum ada Objective</h3>
             <p class="text-sm text-zinc-500 dark:text-zinc-400 max-w-sm mb-6">Mulai dengan menambahkan tujuan besar yang ingin dicapai tim Anda di workspace ini.</p>
             @if($this->isAdminOrLeader)
-            <flux:button wire:click="$set('showObjectiveForm', true)" variant="primary" icon="plus">Tambah Objective Pertama</flux:button>
+            <flux:button type="button" @click="$flux.modal('okr-objective-modal').show()" variant="primary" icon="plus">Tambah Objective Pertama</flux:button>
             @endif
         </div>
         @else
@@ -417,7 +422,7 @@ new class extends Component {
 
     @if($this->isAdminOrLeader)
     {{-- Objective Modal --}}
-    <flux:modal wire:model="showObjectiveForm" class="max-w-lg w-full">
+    <flux:modal name="okr-objective-modal" wire:model="showObjectiveForm" class="max-w-lg w-full">
         <div class="p-6">
             <h3 class="text-lg font-bold text-zinc-900 dark:text-white mb-5">
                 {{ $editingObjective ? 'Edit Objective' : 'Tambah Objective Baru' }}
@@ -445,7 +450,9 @@ new class extends Component {
                     @endforeach
                 </flux:select>
                 <div class="flex justify-end gap-3 pt-2">
-                    <flux:button type="button" wire:click="resetObjectiveForm" variant="ghost">Batal</flux:button>
+                    <flux:modal.close>
+                        <flux:button type="button" @click="$wire.resetObjectiveForm()" variant="ghost">Batal</flux:button>
+                    </flux:modal.close>
                     <flux:button type="submit" variant="primary">{{ $editingObjective ? 'Simpan Perubahan' : 'Buat Objective' }}</flux:button>
                 </div>
             </form>
@@ -453,7 +460,7 @@ new class extends Component {
     </flux:modal>
 
     {{-- Key Result Modal --}}
-    <flux:modal wire:model="showKrForm" class="max-w-lg w-full">
+    <flux:modal name="okr-kr-modal" wire:model="showKrForm" class="max-w-lg w-full">
         <div class="p-6">
             <h3 class="text-lg font-bold text-zinc-900 dark:text-white mb-5">
                 {{ $editingKr ? 'Edit Key Result' : 'Tambah Key Result' }}
@@ -475,7 +482,9 @@ new class extends Component {
                     <flux:input type="number" wire:model="krTargetValue" label="Nilai Target *" step="any" />
                 </div>
                 <div class="flex justify-end gap-3 pt-2">
-                    <flux:button type="button" wire:click="$set('showKrForm', false)" variant="ghost">Batal</flux:button>
+                    <flux:modal.close>
+                        <flux:button type="button" variant="ghost">Batal</flux:button>
+                    </flux:modal.close>
                     <flux:button type="submit" variant="primary">{{ $editingKr ? 'Simpan Perubahan' : 'Tambah Key Result' }}</flux:button>
                 </div>
             </form>

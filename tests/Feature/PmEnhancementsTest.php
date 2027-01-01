@@ -33,6 +33,8 @@ class PmEnhancementsTest extends TestCase
 
     public function test_workspace_templates_populate_columns_on_creation(): void
     {
+        Livewire::withoutLazyLoading();
+
         $manager = User::factory()->create();
         $manager->assignRole('Manager');
         $this->actingAs($manager);
@@ -48,6 +50,7 @@ class PmEnhancementsTest extends TestCase
         $this->assertTrue($wsStandard->columns()->where('type', 'done')->exists());
         $this->assertTrue($wsStandard->columns()->where('type', 'arsip')->exists());
 
+        Livewire::withoutLazyLoading();
         Livewire::test(BoardList::class)
             ->set('newWorkspaceName', 'Content Hub')
             ->set('newWorkspaceTemplate', 'content')
@@ -58,6 +61,7 @@ class PmEnhancementsTest extends TestCase
         $this->assertSame(7, $wsContent->columns()->count());
         $this->assertTrue($wsContent->columns()->where('title', 'Shooting')->whereNotNull('parent_id')->exists());
 
+        Livewire::withoutLazyLoading();
         Livewire::test(BoardList::class)
             ->set('newWorkspaceName', 'Blank Project')
             ->set('newWorkspaceTemplate', 'empty')
@@ -380,17 +384,20 @@ class PmEnhancementsTest extends TestCase
 
         // Member sees Dashboard with only their accessible tasks & cannot see outsider workspace
         $this->actingAs($member);
+        Livewire::withoutLazyLoading();
         $this->get(route('dashboard'))
             ->assertOk()
             ->assertSee('Prepare Q4 Deck')
             ->assertDontSee('Secret Outsider Task')
             ->assertDontSee('Archived Old Task');
 
+        Livewire::withoutLazyLoading();
         Livewire::test(Dashboard::class)
             ->assertViewHas('hasManagedWorkspaces', false);
 
         // Leader sees Team Workload on Dashboard
         $this->actingAs($leader);
+        Livewire::withoutLazyLoading();
         Livewire::test(Dashboard::class)
             ->assertViewHas('hasManagedWorkspaces', true)
             ->assertSee('Radar Beban Kerja Tim');

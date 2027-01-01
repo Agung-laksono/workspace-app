@@ -123,7 +123,8 @@ new class extends Component {
     }
 }; ?>
 
-<div @open-notifications-modal.window="$wire.openModal()">
+<div x-data="{ loadingNotifs: false }"
+     @open-notifications-modal.window="loadingNotifs = true; $flux.modal('notifications-modal').show(); $wire.openModal().finally(() => loadingNotifs = false)">
     <flux:modal wire:model="showModal"
                 name="notifications-modal"
                 :closable="false"
@@ -178,6 +179,19 @@ new class extends Component {
 
             {{-- Scrollable Notification List --}}
             <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar divide-y divide-zinc-100 dark:divide-zinc-800">
+                <div x-show="loadingNotifs" x-cloak class="p-4 sm:px-6 space-y-4">
+                    @for ($i = 0; $i < 4; $i++)
+                        <div class="flex items-start gap-3 animate-pulse">
+                            <div class="w-9 h-9 rounded-full bg-zinc-200 dark:bg-zinc-700 shrink-0"></div>
+                            <div class="flex-1 space-y-2 py-0.5">
+                                <div class="h-3.5 w-3/4 rounded bg-zinc-200 dark:bg-zinc-700"></div>
+                                <div class="h-3 w-1/2 rounded bg-zinc-200/75 dark:bg-zinc-700/60"></div>
+                            </div>
+                        </div>
+                    @endfor
+                </div>
+
+                <div x-show="!loadingNotifs" class="divide-y divide-zinc-100 dark:divide-zinc-800">
                 @forelse ($notifications as $notification)
                     <div wire:key="modal-notif-{{ $notification->id }}"
                          class="group relative flex items-start gap-3 sm:gap-4 p-4 sm:px-6 transition-colors {{ $notification->read_at ? 'bg-transparent opacity-70 hover:opacity-100' : 'bg-indigo-50/40 dark:bg-indigo-500/10 hover:bg-indigo-50/70 dark:hover:bg-indigo-500/15' }}">
@@ -249,6 +263,7 @@ new class extends Component {
                         </flux:button>
                     </div>
                 @endif
+                </div>
             </div>
         </div>
     </flux:modal>

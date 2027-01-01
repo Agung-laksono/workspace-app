@@ -8,12 +8,19 @@ use App\Models\Workspace;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Lazy;
 use Livewire\Component;
 
+#[Lazy]
 #[Layout('layouts::app')]
 class Dashboard extends Component
 {
     public string $taskFilter = 'all'; // 'all' | 'overdue' | 'today' | 'week'
+
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'dashboard']);
+    }
 
     public function render()
     {

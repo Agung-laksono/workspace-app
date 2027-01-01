@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 use Livewire\Volt\Volt;
 use RuntimeException;
 use Tests\TestCase;
@@ -28,6 +29,7 @@ class AppUpdaterTest extends TestCase
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
         Storage::fake('public');
+        Livewire::withoutLazyLoading();
     }
 
     protected function tearDown(): void
@@ -82,6 +84,7 @@ class AppUpdaterTest extends TestCase
         $this->actingAs($manager);
 
         $this->get(route('settings.update'))->assertRedirect(route('workspaces.index'));
+        Livewire::withoutLazyLoading();
         Volt::test('settings.update')->assertForbidden();
     }
 
@@ -93,6 +96,7 @@ class AppUpdaterTest extends TestCase
         $this->actingAs($admin);
         $this->get(route('settings.update'))->assertOk()->assertSee('Update Aplikasi (GitHub)');
 
+        Livewire::withoutLazyLoading();
         Volt::test('settings.update')
             ->set('repo', 'https://github.com/Agung-laksono/workspace-app.git')
             ->set('branch', 'develop')
@@ -114,6 +118,7 @@ class AppUpdaterTest extends TestCase
         $this->assertSame('ghp_secret_token_123', Crypt::decryptString($encryptedToken));
 
         // Clear token
+        Livewire::withoutLazyLoading();
         Volt::test('settings.update')
             ->set('clearToken', true)
             ->call('saveConfig')
@@ -147,6 +152,7 @@ class AppUpdaterTest extends TestCase
             ], 200),
         ]);
 
+        Livewire::withoutLazyLoading();
         $component = Volt::test('settings.update')->call('checkUpdates');
         $result = $component->get('updateResult');
 
@@ -181,6 +187,7 @@ class AppUpdaterTest extends TestCase
             ], 200),
         ]);
 
+        Livewire::withoutLazyLoading();
         $component = Volt::test('settings.update')->call('checkUpdates');
         $result = $component->get('updateResult');
 
@@ -303,6 +310,7 @@ class AppUpdaterTest extends TestCase
             ]),
         ]);
 
+        Livewire::withoutLazyLoading();
         $component = Volt::test('settings.update')
             ->call('checkUpdates')
             ->call('applyUpdate');

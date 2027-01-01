@@ -9,13 +9,20 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Lazy;
 use Livewire\Component;
 
+#[Lazy]
 #[Layout('layouts::app')]
 class BoardList extends Component
 {
     public bool $showCreateModal = false;
     public bool $showGuideModal = false;
+
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'grid']);
+    }
     public $newWorkspaceName = '';
     public $newWorkspaceDescription = '';
     public string $newWorkspaceTemplate = 'standard';

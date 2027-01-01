@@ -1,10 +1,11 @@
 <?php
 
 use App\Services\BackupService;
+use Livewire\Attributes\Lazy;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 
-new class extends Component {
+new #[Lazy] class extends Component {
     use WithFileUploads;
 
     public $backupFile = null;
@@ -15,6 +16,11 @@ new class extends Component {
         'records' => 0,
         'media_files' => 0,
     ];
+
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'settings']);
+    }
 
     public function mount(): void
     {

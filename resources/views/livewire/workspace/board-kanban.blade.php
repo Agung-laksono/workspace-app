@@ -153,52 +153,7 @@ new #[Lazy] class extends Component {
 
     public function placeholder()
     {
-        return '
-        <div class="h-screen w-full flex flex-col bg-zinc-50 dark:bg-zinc-950 overflow-hidden">
-            <!-- Header Skeleton -->
-            <div class="h-[72px] border-b border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md flex items-center justify-between px-6 shrink-0 relative z-20">
-                <div class="flex items-center gap-4">
-                    <div class="w-8 h-8 rounded-full bg-zinc-200 dark:bg-zinc-800 animate-pulse"></div>
-                    <div class="w-64 h-6 rounded bg-zinc-200 dark:bg-zinc-800 animate-pulse"></div>
-                </div>
-                <div class="flex items-center gap-4">
-                    <div class="w-32 h-8 rounded-lg bg-zinc-200 dark:bg-zinc-800 animate-pulse"></div>
-                    <div class="w-8 h-8 rounded-full bg-zinc-200 dark:bg-zinc-800 animate-pulse"></div>
-                </div>
-            </div>
-            
-            <!-- Board Body Skeleton -->
-            <div class="flex-1 overflow-x-auto overflow-y-hidden p-6 relative z-10">
-                <div class="flex h-full gap-6 h-full items-start">
-                    <!-- Column 1 -->
-                    <div class="w-80 shrink-0 flex flex-col rounded-2xl bg-zinc-100/50 dark:bg-zinc-900/50 p-4 border border-zinc-200/50 dark:border-zinc-800/50">
-                        <div class="w-32 h-5 mb-5 rounded bg-zinc-200 dark:bg-zinc-800 animate-pulse"></div>
-                        <div class="w-full h-24 mb-3 rounded-xl bg-white dark:bg-zinc-800 shadow-sm animate-pulse"></div>
-                        <div class="w-full h-32 mb-3 rounded-xl bg-white dark:bg-zinc-800 shadow-sm animate-pulse"></div>
-                        <div class="w-full h-20 mb-3 rounded-xl bg-white dark:bg-zinc-800 shadow-sm animate-pulse"></div>
-                    </div>
-                    <!-- Column 2 -->
-                    <div class="w-80 shrink-0 flex flex-col rounded-2xl bg-zinc-100/50 dark:bg-zinc-900/50 p-4 border border-zinc-200/50 dark:border-zinc-800/50">
-                        <div class="w-24 h-5 mb-5 rounded bg-zinc-200 dark:bg-zinc-800 animate-pulse"></div>
-                        <div class="w-full h-32 mb-3 rounded-xl bg-white dark:bg-zinc-800 shadow-sm animate-pulse"></div>
-                        <div class="w-full h-20 mb-3 rounded-xl bg-white dark:bg-zinc-800 shadow-sm animate-pulse"></div>
-                    </div>
-                    <!-- Column 3 -->
-                    <div class="w-80 shrink-0 flex flex-col rounded-2xl bg-zinc-100/50 dark:bg-zinc-900/50 p-4 border border-zinc-200/50 dark:border-zinc-800/50">
-                        <div class="w-40 h-5 mb-5 rounded bg-zinc-200 dark:bg-zinc-800 animate-pulse"></div>
-                        <div class="w-full h-24 mb-3 rounded-xl bg-white dark:bg-zinc-800 shadow-sm animate-pulse"></div>
-                        <div class="w-full h-24 mb-3 rounded-xl bg-white dark:bg-zinc-800 shadow-sm animate-pulse"></div>
-                        <div class="w-full h-24 mb-3 rounded-xl bg-white dark:bg-zinc-800 shadow-sm animate-pulse"></div>
-                    </div>
-                    <!-- Column 4 -->
-                    <div class="w-80 shrink-0 flex flex-col rounded-2xl bg-zinc-100/50 dark:bg-zinc-900/50 p-4 border border-zinc-200/50 dark:border-zinc-800/50">
-                        <div class="w-32 h-5 mb-5 rounded bg-zinc-200 dark:bg-zinc-800 animate-pulse"></div>
-                        <div class="w-full h-40 mb-3 rounded-xl bg-white dark:bg-zinc-800 shadow-sm animate-pulse"></div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        ';
+        return view('components.page-skeleton', ['variant' => 'board']);
     }
 
     public function openWorkspaceEditor() {
@@ -1374,7 +1329,7 @@ new #[Lazy] class extends Component {
     </x-slot:search_actions>
 
     <x-slot:subtitleSuffix>
-        <button wire:click="$set('showInfoModal', true)" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 flex items-center gap-0.5 outline-none font-semibold cursor-pointer">
+        <button type="button" @click="$flux.modal('board-info').show()" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 flex items-center gap-0.5 outline-none font-semibold cursor-pointer">
             <flux:icon.information-circle class="w-3 h-3" />
             <span class="hover:underline underline-offset-2">Panduan</span>
         </button>
@@ -1408,7 +1363,7 @@ new #[Lazy] class extends Component {
 
         {{-- Mobile: compact primary actions + notification bell + overflow menu --}}
         <div class="sm:hidden flex items-center gap-0.5">
-            <flux:button wire:click="$set('showMembersModal', true)" variant="subtle" size="sm" icon="users" title="Members" />
+            <flux:button type="button" @click="$flux.modal('board-members').show()" variant="subtle" size="sm" icon="users" title="Members" />
 
             <button type="button"
                     x-data="{ count: {{ auth()->check() ? auth()->user()->unreadNotifications()->count() : 0 }} }"
@@ -1434,11 +1389,11 @@ new #[Lazy] class extends Component {
                         <span>Tambah Kolom Baru</span>
                     </button>
                     @endif
-                    <button type="button" wire:click="$set('showOkrModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
+                    <button type="button" @click="$flux.modal('board-okr').show(); showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
                         <flux:icon.flag class="w-4 h-4 text-indigo-500 shrink-0" />
                         <span>OKR</span>
                     </button>
-                    <button type="button" wire:click="$set('showKpiModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
+                    <button type="button" @click="$flux.modal('board-kpi').show(); showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
                         <flux:icon.chart-bar class="w-4 h-4 text-violet-500 shrink-0" />
                         <span>KPI</span>
                     </button>
@@ -1452,7 +1407,7 @@ new #[Lazy] class extends Component {
                         <span>Trash (Tugas Terhapus)</span>
                     </button>
                     @endif
-                    <button type="button" wire:click="$set('showInfoModal', true)" @click="showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
+                    <button type="button" @click="$flux.modal('board-info').show(); showMobileMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 rounded-lg transition-colors">
                         <flux:icon.information-circle class="w-4 h-4 text-indigo-500 shrink-0" />
                         <span>Panduan Workspace</span>
                     </button>
@@ -1471,9 +1426,9 @@ new #[Lazy] class extends Component {
             </div>
         </div>
         <div class="hidden sm:flex items-center gap-1">
-            <flux:button wire:click="$set('showMembersModal', true)" variant="subtle" size="sm" icon="users" title="Members"><span class="hidden xl:inline">Members</span></flux:button>
-            <flux:button variant="subtle" size="sm" icon="flag" wire:click="$set('showOkrModal', true)" title="OKR">OKR</flux:button>
-            <flux:button variant="subtle" size="sm" icon="chart-bar" wire:click="$set('showKpiModal', true)" title="KPI">KPI</flux:button>
+            <flux:button type="button" @click="$flux.modal('board-members').show()" variant="subtle" size="sm" icon="users" title="Members"><span class="hidden xl:inline">Members</span></flux:button>
+            <flux:button type="button" variant="subtle" size="sm" icon="flag" @click="$flux.modal('board-okr').show()" title="OKR">OKR</flux:button>
+            <flux:button type="button" variant="subtle" size="sm" icon="chart-bar" @click="$flux.modal('board-kpi').show()" title="KPI">KPI</flux:button>
             @if($isAdminOrLeader)
                 <flux:button variant="subtle" size="sm" icon="presentation-chart-line" wire:click="openAnalyticsModal" title="Analitik Workspace"><span class="hidden xl:inline">Analitik</span></flux:button>
                 <flux:button variant="subtle" size="sm" icon="trash" wire:click="openTrashModal" title="Trash" />
@@ -1735,42 +1690,41 @@ new #[Lazy] class extends Component {
 
             {{-- Add Column --}}
             @if($isAdminOrLeader)
-                <div class="flex-shrink-0 flex flex-col justify-start pt-2 h-full">
-                    @if($isAddingColumn)
-                        <div class="w-72 bg-white dark:bg-zinc-900 rounded-xl border border-indigo-200 dark:border-indigo-800/30 p-3 shadow-sm space-y-3">
-                            <flux:input wire:model="newColumnTitle" placeholder="Nama kolom baru..." wire:keydown.enter="addNewColumn" autofocus />
-                            
-                            <div>
-                                <p class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mb-1.5">Warna Badge</p>
-                                <div class="flex flex-wrap gap-1.5">
-                                    @foreach(['slate' => '#64748b', 'red' => '#ef4444', 'orange' => '#f97316', 'amber' => '#f59e0b', 'green' => '#22c55e', 'cyan' => '#06b6d4', 'blue' => '#3b82f6', 'indigo' => '#6366f1', 'purple' => '#a855f7', 'pink' => '#ec4899'] as $name => $hex)
-                                        <label class="cursor-pointer relative">
-                                            <input type="radio" wire:model="newColumnColor" value="{{ $name }}" class="peer sr-only">
-                                            <div class="w-5 h-5 rounded-full ring-2 ring-offset-1 ring-transparent peer-checked:ring-indigo-500 dark:ring-offset-zinc-900 transition-all hover:scale-110" style="background-color: {{ $hex }}"></div>
-                                        </label>
-                                    @endforeach
-                                    
-                                    <label class="relative flex items-center justify-center w-5 h-5 rounded-full ring-2 ring-offset-1 ring-transparent transition-all hover:scale-110 cursor-pointer overflow-hidden ml-1" 
-                                           title="Warna Kustom"
-                                           :class="($wire.newColumnColor || '').startsWith('#') ? 'ring-indigo-500 dark:ring-offset-zinc-900' : 'ring-zinc-200 dark:ring-zinc-700'">
-                                        <div class="absolute inset-0 pointer-events-none" :class="($wire.newColumnColor || '').startsWith('#') ? 'hidden' : ''" style="background: conic-gradient(red, yellow, green, cyan, blue, magenta, red);"></div>
-                                        <div class="absolute inset-0 pointer-events-none" x-show="($wire.newColumnColor || '').startsWith('#')" :style="{ backgroundColor: $wire.newColumnColor }" x-cloak></div>
-                                        <input type="color" wire:model.live="newColumnColor" class="w-10 h-10 opacity-0 cursor-pointer absolute -top-2 -left-2">
-                                    </label>
-                                </div>
-                            </div>
+                <div class="flex-shrink-0 flex flex-col justify-start pt-2 h-full"
+                     x-data="{ openAddCol: @js($isAddingColumn) }"
+                     @close-add-column-modal.window="openAddCol = false">
+                    <div x-show="openAddCol" x-cloak class="w-72 bg-white dark:bg-zinc-900 rounded-xl border border-indigo-200 dark:border-indigo-800/30 p-3 shadow-sm space-y-3">
+                        <flux:input x-ref="newColInput" wire:model="newColumnTitle" placeholder="Nama kolom baru..." wire:keydown.enter="addNewColumn" />
 
-                            <div class="flex items-center gap-2 justify-end">
-                                <flux:button wire:click="$set('isAddingColumn', false)" size="xs" variant="ghost">Batal</flux:button>
-                                <flux:button wire:click="addNewColumn" size="xs" variant="primary">Buat Kolom</flux:button>
+                        <div>
+                            <p class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mb-1.5">Warna Badge</p>
+                            <div class="flex flex-wrap gap-1.5">
+                                @foreach(['slate' => '#64748b', 'red' => '#ef4444', 'orange' => '#f97316', 'amber' => '#f59e0b', 'green' => '#22c55e', 'cyan' => '#06b6d4', 'blue' => '#3b82f6', 'indigo' => '#6366f1', 'purple' => '#a855f7', 'pink' => '#ec4899'] as $name => $hex)
+                                    <label class="cursor-pointer relative">
+                                        <input type="radio" wire:model="newColumnColor" value="{{ $name }}" class="peer sr-only">
+                                        <div class="w-5 h-5 rounded-full ring-2 ring-offset-1 ring-transparent peer-checked:ring-indigo-500 dark:ring-offset-zinc-900 transition-all hover:scale-110" style="background-color: {{ $hex }}"></div>
+                                    </label>
+                                @endforeach
+
+                                <label class="relative flex items-center justify-center w-5 h-5 rounded-full ring-2 ring-offset-1 ring-transparent transition-all hover:scale-110 cursor-pointer overflow-hidden ml-1"
+                                       title="Warna Kustom"
+                                       :class="($wire.newColumnColor || '').startsWith('#') ? 'ring-indigo-500 dark:ring-offset-zinc-900' : 'ring-zinc-200 dark:ring-zinc-700'">
+                                    <div class="absolute inset-0 pointer-events-none" :class="($wire.newColumnColor || '').startsWith('#') ? 'hidden' : ''" style="background: conic-gradient(red, yellow, green, cyan, blue, magenta, red);"></div>
+                                    <div class="absolute inset-0 pointer-events-none" x-show="($wire.newColumnColor || '').startsWith('#')" :style="{ backgroundColor: $wire.newColumnColor }" x-cloak></div>
+                                    <input type="color" wire:model="newColumnColor" class="w-10 h-10 opacity-0 cursor-pointer absolute -top-2 -left-2">
+                                </label>
                             </div>
                         </div>
-                    @else
-                        <flux:button wire:click="$set('isAddingColumn', true)" variant="ghost" class="h-auto py-3 px-4 !border-dashed border border-zinc-300 dark:border-zinc-700 rounded-xl text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 w-64">
-                            <flux:icon.plus class="w-4 h-4 mr-2"/>
-                            Tambah Kolom
-                        </flux:button>
-                    @endif
+
+                        <div class="flex items-center gap-2 justify-end">
+                            <flux:button type="button" @click="openAddCol = false" size="xs" variant="ghost">Batal</flux:button>
+                            <flux:button wire:click="addNewColumn" size="xs" variant="primary">Buat Kolom</flux:button>
+                        </div>
+                    </div>
+                    <flux:button x-show="!openAddCol" type="button" @click="openAddCol = true; $nextTick(() => $refs.newColInput?.focus())" variant="ghost" class="h-auto py-3 px-4 !border-dashed border border-zinc-300 dark:border-zinc-700 rounded-xl text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 w-64">
+                        <flux:icon.plus class="w-4 h-4 mr-2"/>
+                        Tambah Kolom
+                    </flux:button>
                 </div>
             @endif
         </div>
@@ -2058,7 +2012,7 @@ new #[Lazy] class extends Component {
                 </flux:modal.close>
             </div>
             <div class="flex-1 min-h-0 px-4 pb-6 pt-3 sm:px-6 sm:pt-0 overflow-y-auto custom-scrollbar">
-                <livewire:workspace.okr :workspace="$workspace" :is-admin-or-leader="$isAdminOrLeader" />
+                <livewire:workspace.okr lazy :workspace="$workspace" :is-admin-or-leader="$isAdminOrLeader" />
             </div>
         </div>
     </flux:modal>
@@ -2073,7 +2027,7 @@ new #[Lazy] class extends Component {
                 </flux:modal.close>
             </div>
             <div class="flex-1 min-h-0 px-4 pb-6 pt-3 sm:px-6 sm:pt-0 overflow-y-auto custom-scrollbar">
-                <livewire:workspace.kpi :workspace="$workspace" :is-admin-or-leader="$isAdminOrLeader" />
+                <livewire:workspace.kpi lazy :workspace="$workspace" :is-admin-or-leader="$isAdminOrLeader" />
             </div>
         </div>
     </flux:modal>
@@ -2173,7 +2127,7 @@ new #[Lazy] class extends Component {
                         <flux:button @click="$wire.openWorkspaceEditor(); showWorkspaceEditor = true" variant="subtle" icon="pencil">Edit Panduan</flux:button>
                     @endif
                 </div>
-                <flux:button wire:click="$set('showInfoModal', false)" variant="primary">Tutup</flux:button>
+                <flux:button type="button" @click="$flux.modal('board-info').close()" variant="primary">Tutup</flux:button>
             </div>
         </div>
     </flux:modal>

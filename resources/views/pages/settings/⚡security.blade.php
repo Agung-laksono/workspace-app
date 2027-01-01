@@ -8,24 +8,25 @@ use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
 use Laravel\Passkeys\Actions\DeletePasskey;
+use Livewire\Attributes\Lazy;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Security settings')] class extends Component {
+new #[Lazy] #[Title('Security settings')] class extends Component {
     use PasswordValidationRules;
 
     public string $current_password = '';
     public string $password = '';
     public string $password_confirmation = '';
 
-    public bool $canManageTwoFactor;
+    public bool $canManageTwoFactor = false;
     public bool $twoFactorEnabled = false;
     public bool $requiresConfirmation = true;
 
     #[Locked]
-    public bool $canManagePasskeys;
+    public bool $canManagePasskeys = false;
 
     #[Locked]
     public array $passkeys = [];
@@ -38,13 +39,18 @@ new #[Title('Security settings')] class extends Component {
     #[Locked]
     public string $deletingPasskeyName = '';
 
-    public function mount(DisableTwoFactorAuthentication $disableTwoFactorAuthentication): void
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'settings']);
+    }
+
+    public function mount(): void
     {
         $this->canManageTwoFactor = Features::canManageTwoFactorAuthentication();
 
         if ($this->canManageTwoFactor) {
             if (Fortify::confirmsTwoFactorAuthentication() && is_null(auth()->user()->two_factor_confirmed_at)) {
-                $disableTwoFactorAuthentication(auth()->user());
+                app(DisableTwoFactorAuthentication::class)(auth()->user());
             }
 
             $this->twoFactorEnabled = auth()->user()->hasEnabledTwoFactorAuthentication();

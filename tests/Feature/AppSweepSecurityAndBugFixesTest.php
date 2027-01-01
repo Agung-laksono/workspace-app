@@ -67,6 +67,8 @@ class AppSweepSecurityAndBugFixesTest extends TestCase
 
     public function test_board_list_loads_users_for_many_workspaces_sanitizes_html_and_rejects_svg_cover(): void
     {
+        Livewire::withoutLazyLoading();
+
         $manager = User::factory()->create();
         $manager->assignRole('Manager');
         $this->actingAs($manager);
@@ -311,6 +313,7 @@ class AppSweepSecurityAndBugFixesTest extends TestCase
         $memberRole = Role::where('name', 'Member')->firstOrFail();
 
         $this->actingAs($manager);
+        Livewire::withoutLazyLoading();
 
         // Manager cannot create a Super Admin user
         Volt::test('settings.users')
@@ -324,6 +327,7 @@ class AppSweepSecurityAndBugFixesTest extends TestCase
             ->assertForbidden();
 
         // Manager cannot modify a Super Admin user
+        Livewire::withoutLazyLoading();
         Volt::test('settings.users')
             ->call('editUser', $superAdmin->id)
             ->assertForbidden();
@@ -334,7 +338,9 @@ class AppSweepSecurityAndBugFixesTest extends TestCase
             ->assertForbidden();
 
         // Manager cannot mount integrations or pwa components
+        Livewire::withoutLazyLoading();
         Volt::test('settings.integrations')->assertForbidden();
+        Livewire::withoutLazyLoading();
         Volt::test('settings.pwa')->assertForbidden();
     }
 }

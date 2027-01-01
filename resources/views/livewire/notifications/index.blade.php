@@ -1,44 +1,59 @@
 <?php
 
-use function Livewire\Volt\{layout, with};
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Lazy;
+use Livewire\Volt\Component;
+use Livewire\WithPagination;
 
-layout('layouts::app');
+new #[Lazy] #[Layout('layouts::app')] class extends Component {
+    use WithPagination;
 
-with(fn () => [
-    'notifications' => auth()->user()->notifications()->paginate(15),
-]);
-
-$markAsRead = function ($notificationId) {
-    $notification = auth()->user()->notifications()->find($notificationId);
-    if ($notification) {
-        $notification->markAsRead();
-        $this->dispatch('notifications-updated', unreadCount: auth()->user()->unreadNotifications()->count());
-        \Flux::toast('Notifikasi ditandai sudah dibaca.');
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'list']);
     }
-};
 
-$markAllAsRead = function () {
-    auth()->user()->unreadNotifications->markAsRead();
-    $this->dispatch('notifications-updated', unreadCount: 0);
-    \Flux::toast('Semua notifikasi ditandai sudah dibaca.');
-};
-
-$delete = function ($notificationId) {
-    $notification = auth()->user()->notifications()->find($notificationId);
-    if ($notification) {
-        $notification->delete();
-        $this->dispatch('notifications-updated', unreadCount: auth()->user()->unreadNotifications()->count());
-        \Flux::toast('Notifikasi berhasil dihapus.');
+    public function markAsRead($notificationId): void
+    {
+        $notification = auth()->user()->notifications()->find($notificationId);
+        if ($notification) {
+            $notification->markAsRead();
+            $this->dispatch('notifications-updated', unreadCount: auth()->user()->unreadNotifications()->count());
+            \Flux::toast('Notifikasi ditandai sudah dibaca.');
+        }
     }
-};
 
-$deleteAll = function () {
-    auth()->user()->notifications()->delete();
-    $this->dispatch('notifications-updated', unreadCount: 0);
-    \Flux::toast('Semua notifikasi berhasil dihapus.');
-};
+    public function markAllAsRead(): void
+    {
+        auth()->user()->unreadNotifications->markAsRead();
+        $this->dispatch('notifications-updated', unreadCount: 0);
+        \Flux::toast('Semua notifikasi ditandai sudah dibaca.');
+    }
 
-?>
+    public function delete($notificationId): void
+    {
+        $notification = auth()->user()->notifications()->find($notificationId);
+        if ($notification) {
+            $notification->delete();
+            $this->dispatch('notifications-updated', unreadCount: auth()->user()->unreadNotifications()->count());
+            \Flux::toast('Notifikasi berhasil dihapus.');
+        }
+    }
+
+    public function deleteAll(): void
+    {
+        auth()->user()->notifications()->delete();
+        $this->dispatch('notifications-updated', unreadCount: 0);
+        \Flux::toast('Semua notifikasi berhasil dihapus.');
+    }
+
+    public function with(): array
+    {
+        return [
+            'notifications' => auth()->user()->notifications()->paginate(15),
+        ];
+    }
+}; ?>
 
 <div class="w-full">
     <div class="sticky top-0 z-30 w-full bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-6 min-h-12 flex items-center justify-between gap-4">

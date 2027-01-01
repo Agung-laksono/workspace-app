@@ -1,10 +1,10 @@
 <div class="min-h-full flex flex-col bg-gray-50/50 dark:bg-transparent">
     <x-table.header title="Workspace">
-        <flux:button variant="subtle" size="sm" icon="book-open" wire:click="$set('showGuideModal', true)" class="shrink-0">
+        <flux:button type="button" variant="subtle" size="sm" icon="book-open" @click="$flux.modal('guide-workspace-modal').show()" class="shrink-0">
             Panduan
         </flux:button>
         @if(auth()->user()->hasRole(['Manager', 'Super Admin']) || auth()->user()->can('workspace.create'))
-        <flux:button variant="primary" size="sm" icon="plus" wire:click="$set('showCreateModal', true)" class="shrink-0">
+        <flux:button type="button" variant="primary" size="sm" icon="plus" @click="$flux.modal('create-workspace-modal').show()" class="shrink-0">
             Workspace Baru
         </flux:button>
         @endif
@@ -49,7 +49,7 @@
                 @endif
 
                 {{-- Cover Image --}}
-                <a href="{{ $workspace->is_active ? '/workspaces/' . $workspace->id : '#' }}" class="{{ !$workspace->is_active ? 'pointer-events-none' : '' }}">
+                <a href="{{ $workspace->is_active ? route('workspaces.show', $workspace->id) : '#' }}" @if($workspace->is_active) wire:navigate @endif class="{{ !$workspace->is_active ? 'pointer-events-none' : '' }}">
                     @if($workspace->cover_image)
                         <div class="w-full h-32 bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
                             <img src="{{ \Illuminate\Support\Facades\Storage::url($workspace->cover_image) }}" class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" alt="{{ $workspace->name }}">
@@ -131,7 +131,7 @@
                     @endif
                 </p>
                 @if(auth()->user()->hasRole(['Manager', 'Super Admin']) || auth()->user()->can('workspace.create'))
-                    <flux:button variant="primary" icon="plus" wire:click="$set('showCreateModal', true)">Buat Workspace</flux:button>
+                    <flux:button type="button" variant="primary" icon="plus" @click="$flux.modal('create-workspace-modal').show()">Buat Workspace</flux:button>
                 @endif
             </div>
         @endforelse
@@ -142,7 +142,7 @@
     {{-- ======================== --}}
     {{-- Create Workspace Modal  --}}
     {{-- ======================== --}}
-    <flux:modal wire:model="showCreateModal" class="w-full max-w-lg">
+    <flux:modal name="create-workspace-modal" wire:model="showCreateModal" class="w-full max-w-lg">
         <div class="p-1 space-y-5">
             <div>
                 <h2 class="text-xl font-bold text-zinc-900 dark:text-zinc-100">Buat Workspace Baru</h2>
@@ -162,7 +162,7 @@
                     </flux:select>
                 </div>
                 <div class="flex gap-3 justify-end pt-1">
-                    <flux:button type="button" variant="ghost" wire:click="$set('showCreateModal', false)">Batal</flux:button>
+                    <flux:modal.close><flux:button type="button" variant="ghost">Batal</flux:button></flux:modal.close>
                     <flux:button type="submit" variant="primary" icon="plus">
                         Buat Workspace
                         <div wire:loading wire:target="createWorkspace" class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin ml-1"></div>
@@ -176,7 +176,7 @@
     {{-- ======================== --}}
     {{-- Edit Workspace Modal    --}}
     {{-- ======================== --}}
-    <flux:modal wire:model="showEditModal" class="w-full max-w-lg">
+    <flux:modal name="edit-workspace-modal" wire:model="showEditModal" class="w-full max-w-lg">
         <div class="p-1 space-y-5">
             <div>
                 <h2 class="text-xl font-bold text-zinc-900 dark:text-zinc-100">Edit Workspace</h2>
@@ -188,7 +188,7 @@
                 <flux:input wire:model="editName" label="Nama Workspace" required />
                 <flux:textarea wire:model="editDescription" label="Deskripsi (Opsional)" rows="3" />
                 <div class="flex gap-3 justify-end pt-1">
-                    <flux:button type="button" variant="ghost" wire:click="$set('showEditModal', false)">Batal</flux:button>
+                    <flux:button type="button" variant="ghost" @click="$flux.modal('edit-workspace-modal').close()">Batal</flux:button>
                     <flux:button type="submit" variant="primary" icon="check">
                         Simpan Perubahan
                         <div wire:loading wire:target="updateWorkspace" class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin ml-1"></div>
@@ -199,7 +199,7 @@
     </flux:modal>
 
     {{-- Guide Modal --}}
-    <flux:modal wire:model="showGuideModal" class="w-full md:max-w-4xl">
+    <flux:modal name="guide-workspace-modal" wire:model="showGuideModal" class="w-full md:max-w-4xl">
         <div class="p-6" x-data="{ activeTab: 'kanban' }">
             {{-- Header --}}
             <div class="flex justify-between items-start border-b border-zinc-200 dark:border-zinc-700 pb-4 mb-5">

@@ -3,163 +3,181 @@
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Lazy;
+use Livewire\Attributes\On;
+use Livewire\Volt\Component;
+use Livewire\WithPagination;
 use Spatie\Permission\Models\Role;
-use function Livewire\Volt\{state, on, usesPagination, mount};
 
-usesPagination(theme: 'tailwind');
+new #[Lazy] class extends Component {
+    use WithPagination;
 
-mount(function () {
-    abort_unless(auth()->user()?->can('users.view'), 403);
-});
+    protected $paginationTheme = 'tailwind';
 
-state([
-    'search' => '',
-    'perPage' => 10,
+    public string $search = '';
+    public int $perPage = 10;
 
-    'newUserName' => '',
-    'newUserUsername' => '',
-    'newUserEmail' => '',
-    'newUserPhone' => '',
-    'newUserPassword' => '',
-    'newUserPasswordConfirmation' => '',
-    'newUserRoles' => [],
+    public string $newUserName = '';
+    public string $newUserUsername = '';
+    public string $newUserEmail = '';
+    public string $newUserPhone = '';
+    public string $newUserPassword = '';
+    public string $newUserPasswordConfirmation = '';
+    public array $newUserRoles = [];
 
-    'editUserId' => null,
-    'editUserName' => '',
-    'editUserUsername' => '',
-    'editUserEmail' => '',
-    'editUserPhone' => '',
-    'editUserPassword' => '',
-    'editUserPasswordConfirmation' => '',
-]);
+    public $editUserId = null;
+    public string $editUserName = '';
+    public string $editUserUsername = '';
+    public string $editUserEmail = '';
+    public string $editUserPhone = '';
+    public string $editUserPassword = '';
+    public string $editUserPasswordConfirmation = '';
 
-$getAvailableRoles = function () {
-    return Role::where('name', '!=', 'Super Admin')->orderBy('name')->pluck('name')->toArray();
-};
-
-$getUsers = function () {
-    abort_unless(auth()->user()?->can('users.view'), 403);
-
-    return User::query()
-        ->with('roles')
-        ->when($this->search, function ($query) {
-            $query->where('name', 'like', '%'.$this->search.'%')
-                ->orWhere('email', 'like', '%'.$this->search.'%')
-                ->orWhere('username', 'like', '%'.$this->search.'%')
-                ->orWhere('phone', 'like', '%'.$this->search.'%');
-        })
-        ->paginate($this->perPage);
-};
-
-$loadMore = function () {
-    abort_unless(auth()->user()?->can('users.view'), 403);
-    $this->perPage += 10;
-};
-
-$createUser = function () {
-    abort_if(auth()->user()->cannot('users.create'), 403);
-
-    $this->validate([
-        'newUserName' => 'required|string|max:255',
-        'newUserUsername' => 'required|string|alpha_dash|max:255|unique:users,username',
-        'newUserEmail' => 'required|string|email|max:255|unique:users,email',
-        'newUserPhone' => 'nullable|string|max:50',
-        'newUserPassword' => 'required|string|min:8|same:newUserPasswordConfirmation',
-        'newUserRoles' => 'nullable|array',
-        'newUserRoles.*' => 'string|exists:roles,name',
-    ]);
-
-    $rolesToAssign = $this->newUserRoles ?? [];
-    if (! auth()->user()->hasRole('Super Admin')) {
-        abort_if(in_array('Super Admin', $rolesToAssign, true), 403);
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'table']);
     }
 
-    $createdUser = User::create([
-        'name' => $this->newUserName,
-        'username' => Str::lower($this->newUserUsername),
-        'email' => $this->newUserEmail,
-        'phone' => $this->newUserPhone,
-        'password' => Hash::make($this->newUserPassword),
-    ]);
-
-    if (! empty($rolesToAssign)) {
-        $createdUser->syncRoles($rolesToAssign);
-    } else {
-        $createdUser->assignRole('Member');
+    public function mount(): void
+    {
+        abort_unless(auth()->user()?->can('users.view'), 403);
     }
 
-    $this->reset('newUserName', 'newUserUsername', 'newUserEmail', 'newUserPhone', 'newUserPassword', 'newUserPasswordConfirmation', 'newUserRoles');
-
-    \Flux::toast('Pengguna berhasil didaftarkan!', variant: 'success');
-    \Flux::modal('create-user-modal')->close();
-};
-
-$editUser = function ($id) {
-    abort_if(auth()->user()->cannot('users.update'), 403);
-    $user = User::findOrFail($id);
-    abort_if($user->hasRole('Super Admin') && ! auth()->user()->hasRole('Super Admin'), 403);
-    $this->editUserId = $user->id;
-    $this->editUserName = $user->name;
-    $this->editUserUsername = $user->username ?? '';
-    $this->editUserEmail = $user->email;
-    $this->editUserPhone = $user->phone ?? '';
-    $this->editUserPassword = '';
-    $this->editUserPasswordConfirmation = '';
-    $this->resetValidation();
-    \Flux::modal('edit-user-modal')->show();
-};
-
-$updateUser = function () {
-    abort_if(auth()->user()->cannot('users.update'), 403);
-    $user = User::findOrFail($this->editUserId);
-    abort_if($user->hasRole('Super Admin') && ! auth()->user()->hasRole('Super Admin'), 403);
-
-    $rules = [
-        'editUserName' => 'required|string|max:255',
-        'editUserUsername' => 'required|string|alpha_dash|max:255|unique:users,username,'.$user->id,
-        'editUserEmail' => 'required|string|email|max:255|unique:users,email,'.$user->id,
-        'editUserPhone' => 'nullable|string|max:50',
-    ];
-
-    if (! empty($this->editUserPassword)) {
-        $rules['editUserPassword'] = 'required|string|min:8|same:editUserPasswordConfirmation';
+    public function getAvailableRoles(): array
+    {
+        return Role::where('name', '!=', 'Super Admin')->orderBy('name')->pluck('name')->toArray();
     }
 
-    $this->validate($rules);
+    public function getUsers()
+    {
+        abort_unless(auth()->user()?->can('users.view'), 403);
 
-    $user->name = $this->editUserName;
-    $user->username = Str::lower($this->editUserUsername);
-    $user->email = $this->editUserEmail;
-    $user->phone = $this->editUserPhone;
-
-    if (! empty($this->editUserPassword)) {
-        $user->password = Hash::make($this->editUserPassword);
+        return User::query()
+            ->with('roles')
+            ->when($this->search, function ($query) {
+                $query->where('name', 'like', '%'.$this->search.'%')
+                    ->orWhere('email', 'like', '%'.$this->search.'%')
+                    ->orWhere('username', 'like', '%'.$this->search.'%')
+                    ->orWhere('phone', 'like', '%'.$this->search.'%');
+            })
+            ->paginate($this->perPage);
     }
 
-    $user->save();
-
-    \Flux::toast('Data pengguna berhasil diperbarui!', variant: 'success');
-    \Flux::modal('edit-user-modal')->close();
-};
-
-$deleteUser = function ($id) {
-    abort_if(auth()->user()->cannot('users.delete'), 403);
-    if ((int) $id === (int) auth()->id()) {
-        \Flux::toast('Tidak dapat menghapus akun sendiri.', variant: 'warning');
-        return;
+    public function loadMore(): void
+    {
+        abort_unless(auth()->user()?->can('users.view'), 403);
+        $this->perPage += 10;
     }
 
-    $user = User::findOrFail($id);
-    abort_if($user->hasRole('Super Admin') && ! auth()->user()->hasRole('Super Admin'), 403);
-    $user->delete();
-    \Flux::toast('Pengguna berhasil dihapus.', variant: 'warning');
-};
+    public function createUser(): void
+    {
+        abort_if(auth()->user()->cannot('users.create'), 403);
 
-on(['role-updated' => function () {
-    // Re-render list
-}]);
+        $this->validate([
+            'newUserName' => 'required|string|max:255',
+            'newUserUsername' => 'required|string|alpha_dash|max:255|unique:users,username',
+            'newUserEmail' => 'required|string|email|max:255|unique:users,email',
+            'newUserPhone' => 'nullable|string|max:50',
+            'newUserPassword' => 'required|string|min:8|same:newUserPasswordConfirmation',
+            'newUserRoles' => 'nullable|array',
+            'newUserRoles.*' => 'string|exists:roles,name',
+        ]);
 
-?>
+        $rolesToAssign = $this->newUserRoles ?? [];
+        if (! auth()->user()->hasRole('Super Admin')) {
+            abort_if(in_array('Super Admin', $rolesToAssign, true), 403);
+        }
+
+        $createdUser = User::create([
+            'name' => $this->newUserName,
+            'username' => Str::lower($this->newUserUsername),
+            'email' => $this->newUserEmail,
+            'phone' => $this->newUserPhone,
+            'password' => Hash::make($this->newUserPassword),
+        ]);
+
+        if (! empty($rolesToAssign)) {
+            $createdUser->syncRoles($rolesToAssign);
+        } else {
+            $createdUser->assignRole('Member');
+        }
+
+        $this->reset('newUserName', 'newUserUsername', 'newUserEmail', 'newUserPhone', 'newUserPassword', 'newUserPasswordConfirmation', 'newUserRoles');
+
+        \Flux::toast('Pengguna berhasil didaftarkan!', variant: 'success');
+        \Flux::modal('create-user-modal')->close();
+    }
+
+    public function editUser($id): void
+    {
+        abort_if(auth()->user()->cannot('users.update'), 403);
+        $user = User::findOrFail($id);
+        abort_if($user->hasRole('Super Admin') && ! auth()->user()->hasRole('Super Admin'), 403);
+        $this->editUserId = $user->id;
+        $this->editUserName = $user->name;
+        $this->editUserUsername = $user->username ?? '';
+        $this->editUserEmail = $user->email;
+        $this->editUserPhone = $user->phone ?? '';
+        $this->editUserPassword = '';
+        $this->editUserPasswordConfirmation = '';
+        $this->resetValidation();
+        \Flux::modal('edit-user-modal')->show();
+    }
+
+    public function updateUser(): void
+    {
+        abort_if(auth()->user()->cannot('users.update'), 403);
+        $user = User::findOrFail($this->editUserId);
+        abort_if($user->hasRole('Super Admin') && ! auth()->user()->hasRole('Super Admin'), 403);
+
+        $rules = [
+            'editUserName' => 'required|string|max:255',
+            'editUserUsername' => 'required|string|alpha_dash|max:255|unique:users,username,'.$user->id,
+            'editUserEmail' => 'required|string|email|max:255|unique:users,email,'.$user->id,
+            'editUserPhone' => 'nullable|string|max:50',
+        ];
+
+        if (! empty($this->editUserPassword)) {
+            $rules['editUserPassword'] = 'required|string|min:8|same:editUserPasswordConfirmation';
+        }
+
+        $this->validate($rules);
+
+        $user->name = $this->editUserName;
+        $user->username = Str::lower($this->editUserUsername);
+        $user->email = $this->editUserEmail;
+        $user->phone = $this->editUserPhone;
+
+        if (! empty($this->editUserPassword)) {
+            $user->password = Hash::make($this->editUserPassword);
+        }
+
+        $user->save();
+
+        \Flux::toast('Data pengguna berhasil diperbarui!', variant: 'success');
+        \Flux::modal('edit-user-modal')->close();
+    }
+
+    public function deleteUser($id): void
+    {
+        abort_if(auth()->user()->cannot('users.delete'), 403);
+        if ((int) $id === (int) auth()->id()) {
+            \Flux::toast('Tidak dapat menghapus akun sendiri.', variant: 'warning');
+            return;
+        }
+
+        $user = User::findOrFail($id);
+        abort_if($user->hasRole('Super Admin') && ! auth()->user()->hasRole('Super Admin'), 403);
+        $user->delete();
+        \Flux::toast('Pengguna berhasil dihapus.', variant: 'warning');
+    }
+
+    #[On('role-updated')]
+    public function refreshFromRoleEvent(): void
+    {
+        // Re-render list
+    }
+}; ?>
 
 <section class="w-full">
     @include('partials.settings-heading')
@@ -334,7 +352,7 @@ on(['role-updated' => function () {
 
         @role('Super Admin')
         <flux:modal name="roles-list-modal" class="w-full" style="max-width: min(95vw, 900px);" scroll="body">
-            <livewire:settings.roles />
+            <livewire:settings.roles lazy />
         </flux:modal>
         @endrole
     </x-pages::settings.layout>

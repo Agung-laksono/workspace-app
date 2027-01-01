@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Dashboard;
+use App\Livewire\Workspace\BoardList;
 use App\Models\ChecklistTemplate;
 use App\Models\Task;
 use App\Models\TaskLink;
@@ -56,6 +57,8 @@ class RolePermissionSweepTest extends TestCase
             ->assertSee('Mode Gelap / Terang', false)
             ->assertSee('toggleFullscreen()', false);
 
+        Livewire::withoutLazyLoading();
+
         Livewire::test(Dashboard::class)
             ->assertViewHas('hasManagedWorkspaces', false)
             ->assertViewHas('canSeePortfolio', false)
@@ -64,6 +67,7 @@ class RolePermissionSweepTest extends TestCase
 
         // Observer sees portfolio (excluding hidden column tasks), not Team Workload
         $this->actingAs($observer);
+        Livewire::withoutLazyLoading();
         $obsDash = Livewire::test(Dashboard::class)
             ->assertViewHas('hasManagedWorkspaces', false)
             ->assertViewHas('canSeePortfolio', true)
@@ -74,6 +78,7 @@ class RolePermissionSweepTest extends TestCase
 
         // Leader sees both portfolio (including hidden) and Team Workload
         $this->actingAs($leader);
+        Livewire::withoutLazyLoading();
         $leaderDash = Livewire::test(Dashboard::class)
             ->assertViewHas('hasManagedWorkspaces', true)
             ->assertViewHas('canSeePortfolio', true)
@@ -228,7 +233,10 @@ class RolePermissionSweepTest extends TestCase
         $this->get(route('profile.edit'))->assertForbidden();
         $this->get(route('settings.users'))->assertForbidden();
 
+        Livewire::withoutLazyLoading();
+
         Volt::test('settings.users')->assertForbidden();
+        Livewire::withoutLazyLoading();
         Volt::test('pages::settings.profile')->assertForbidden();
         Volt::test('workspace.okr', ['workspace' => $ws])->assertForbidden();
         Volt::test('workspace.kpi', ['workspace' => $ws])->assertForbidden();
@@ -522,5 +530,54 @@ class RolePermissionSweepTest extends TestCase
             ->assertSee('<colgroup>', false)
             ->assertSee('<th>Item</th>', false)
             ->assertSee('color: #ef4444', false);
+    }
+
+    public function test_lazy_pages_render_skeletons_and_alpine_modal_triggers(): void
+    {
+        $admin = User::factory()->create();
+        $admin->assignRole('Super Admin');
+
+        $ws = Workspace::create([
+            'name' => 'Skeleton WS',
+            'owner_id' => $admin->id,
+            'is_active' => true,
+        ]);
+        $ws->users()->attach($admin->id, ['role' => 'admin']);
+        WorkspaceColumn::create(['workspace_id' => $ws->id, 'title' => 'To Do', 'type' => 'normal', 'position' => 0]);
+
+        $this->actingAs($admin);
+
+        // Full-page lazy components should emit page skeletons immediately on initial HTTP response
+        $this->get(route('dashboard'))->assertOk()->assertSee('data-page-skeleton="dashboard"', false)->assertSee('animate-pulse', false);
+        $this->get(route('workspaces.index'))->assertOk()->assertSee('data-page-skeleton="grid"', false)->assertSee('animate-pulse', false);
+        $this->get(route('workspaces.show', $ws))->assertOk()->assertSee('data-page-skeleton="board"', false)->assertSee('animate-pulse', false);
+        $this->get(route('notifications.index'))->assertOk()->assertSee('data-page-skeleton="list"', false)->assertSee('animate-pulse', false);
+        $this->get(route('settings.users'))->assertOk()->assertSee('data-page-skeleton="table"', false)->assertSee('animate-pulse', false);
+        $this->get(route('profile.edit'))->assertOk()->assertSee('data-page-skeleton="settings"', false)->assertSee('animate-pulse', false);
+        $this->get(route('security.edit'))->assertOk()->assertSee('data-page-skeleton="settings"', false)->assertSee('animate-pulse', false);
+        $this->get(route('appearance.edit'))->assertOk()->assertSee('data-page-skeleton="settings"', false)->assertSee('animate-pulse', false);
+        $this->get(route('settings.integrations'))->assertOk()->assertSee('data-page-skeleton="settings"', false)->assertSee('animate-pulse', false);
+        $this->get(route('settings.pwa'))->assertOk()->assertSee('data-page-skeleton="settings"', false)->assertSee('animate-pulse', false);
+        $this->get(route('settings.backup'))->assertOk()->assertSee('data-page-skeleton="settings"', false)->assertSee('animate-pulse', false);
+        $this->get(route('settings.update'))->assertOk()->assertSee('data-page-skeleton="settings"', false)->assertSee('animate-pulse', false);
+
+        // Child lazy skeletons render when kanban mounts eagerly ('lazy' => false on parent only)
+        Volt::test('workspace.board-kanban', ['workspace' => $ws->load('users'), 'lazy' => false])
+            ->assertSee('$flux.modal(\'board-members\').show()', false)
+            ->assertSee('$flux.modal(\'board-okr\').show()', false)
+            ->assertSee('$flux.modal(\'board-kpi\').show()', false)
+            ->assertSee('$flux.modal(\'board-info\').show()', false)
+            ->assertSee('openAddCol = true', false)
+            ->assertSee('data-page-skeleton="okr-kpi"', false);
+
+        Volt::test('settings.users', ['lazy' => false])
+            ->assertSee('data-page-skeleton="okr-kpi"', false);
+
+        Livewire::test(BoardList::class, ['lazy' => false])
+            ->assertSee('$flux.modal(\'create-workspace-modal\').show()', false)
+            ->assertSee('$flux.modal(\'guide-workspace-modal\').show()', false);
+
+        Volt::test('notifications.modal')
+            ->assertSee('loadingNotifs = true; $flux.modal(\'notifications-modal\').show()', false);
     }
 }

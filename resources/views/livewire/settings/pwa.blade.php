@@ -6,10 +6,11 @@ use App\Support\ImageUploadHelper;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Attributes\Lazy;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 
-new class extends Component {
+new #[Lazy] class extends Component {
     use WithFileUploads;
 
     public string $app_name = '';
@@ -21,6 +22,11 @@ new class extends Component {
     public ?string $currentIcon = null;
     public bool $seo_allow_indexing = false;
     public bool $seo_block_ai_crawlers = true;
+
+    public function placeholder()
+    {
+        return view('components.page-skeleton', ['variant' => 'settings']);
+    }
 
     public function mount(): void
     {
