@@ -77,6 +77,22 @@
 @vite(['resources/css/app.css', 'resources/js/app.js'])
 @fluxAppearance
 
+@php
+    $loginPalette = \App\Services\ThemeService::activeLoginPalette();
+@endphp
+<style id="login-accent-theme">
+    :root {
+        --login-accent: {{ $loginPalette['light'] }};
+        --login-accent-hover: {{ $loginPalette['hover'] }};
+        --login-accent-foreground: {{ $loginPalette['foreground_light'] }};
+    }
+    .dark {
+        --login-accent: {{ $loginPalette['dark'] }};
+        --login-accent-hover: {{ $loginPalette['hover'] }};
+        --login-accent-foreground: {{ $loginPalette['foreground_dark'] }};
+    }
+</style>
+
 <link rel="stylesheet" href="/vendor/tinymce/skins/ui/oxide/skin.min.css">
 <link rel="stylesheet" href="/vendor/tinymce/skins/ui/oxide-dark/skin.min.css">
 <link rel="stylesheet" href="/vendor/tinymce/skins/ui/oxide/content.min.css">

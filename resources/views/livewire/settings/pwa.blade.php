@@ -20,6 +20,9 @@ new #[Lazy] class extends Component {
     public string $theme_color_dark = '#18181b';
     public $app_icon = null;
     public ?string $currentIcon = null;
+    public array $login_banners = [];
+    public $new_login_banner = null;
+    public int $login_slider_interval = 5;
     public bool $seo_allow_indexing = false;
     public bool $seo_block_ai_crawlers = true;
 
@@ -38,6 +41,17 @@ new #[Lazy] class extends Component {
         $this->theme_color_light = Setting::where('key', 'pwa_theme_color_light')->value('value') ?? '#ffffff';
         $this->theme_color_dark = Setting::where('key', 'pwa_theme_color_dark')->value('value') ?? '#18181b';
         $this->currentIcon = Setting::where('key', 'pwa_icon')->value('value');
+
+        $rawBanners = Setting::where('key', 'login_banners')->value('value');
+        $decodedBanners = is_string($rawBanners) ? json_decode($rawBanners, true) : null;
+        if (is_array($decodedBanners) && !empty($decodedBanners)) {
+            $this->login_banners = array_values(array_filter($decodedBanners, fn ($p) => is_string($p) && $p !== ''));
+        } else {
+            $legacyBanner = Setting::where('key', 'login_banner')->value('value');
+            $this->login_banners = $legacyBanner ? [$legacyBanner] : [];
+        }
+        $this->login_slider_interval = max(3, min(15, (int) (Setting::where('key', 'login_slider_interval')->value('value') ?? 5)));
+
         $this->seo_allow_indexing = (bool) (Setting::where('key', 'seo_allow_indexing')->value('value') ?? false);
         $this->seo_block_ai_crawlers = (bool) (Setting::where('key', 'seo_block_ai_crawlers')->value('value') ?? true);
     }
@@ -52,6 +66,7 @@ new #[Lazy] class extends Component {
             'app_description' => 'nullable|string|max:200',
             'theme_color_light' => 'required|string|max:20',
             'theme_color_dark' => 'required|string|max:20',
+            'login_slider_interval' => 'required|integer|min:3|max:15',
             'app_icon' => 'nullable',
         ]);
 
@@ -60,6 +75,7 @@ new #[Lazy] class extends Component {
         Setting::updateOrCreate(['key' => 'pwa_description'], ['value' => $this->app_description]);
         Setting::updateOrCreate(['key' => 'pwa_theme_color_light'], ['value' => $this->theme_color_light]);
         Setting::updateOrCreate(['key' => 'pwa_theme_color_dark'], ['value' => $this->theme_color_dark]);
+        Setting::updateOrCreate(['key' => 'login_slider_interval'], ['value' => (string) $this->login_slider_interval]);
         Setting::updateOrCreate(['key' => 'seo_allow_indexing'], ['value' => $this->seo_allow_indexing ? '1' : '0']);
         Setting::updateOrCreate(['key' => 'seo_block_ai_crawlers'], ['value' => $this->seo_block_ai_crawlers ? '1' : '0']);
 
@@ -114,6 +130,7 @@ new #[Lazy] class extends Component {
         Cache::forget('setting_pwa_theme_colors');
         Cache::forget('setting_pwa_icon');
         Cache::forget('setting_pwa_name');
+        Cache::forget('setting_login_slider_interval');
         Cache::forget('setting_seo_allow_indexing');
         Cache::forget('setting_seo_block_ai_crawlers');
 
@@ -124,6 +141,105 @@ new #[Lazy] class extends Component {
         $this->dispatch('app-branding-updated', name: $this->app_name, iconUrl: $iconUrl);
 
         \Flux::toast('Pengaturan aplikasi & SEO berhasil disimpan.', variant: 'success');
+    }
+
+    public function updatedNewLoginBanner($value): void
+    {
+        abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('settings.pwa.manage'), 403);
+
+        if (! is_string($value) || ! str_starts_with($value, 'data:image')) {
+            $this->new_login_banner = null;
+            return;
+        }
+
+        if (count($this->login_banners) >= 8) {
+            $this->new_login_banner = null;
+            $this->dispatch('reset-cropper', id: 'login-banner-cropper');
+            \Flux::toast('Maksimal 8 gambar hero login.', variant: 'warning');
+            return;
+        }
+
+        $filename = ImageUploadHelper::storeBase64Image($value, 'pwa', 'login_banner');
+        $this->new_login_banner = null;
+        $this->dispatch('reset-cropper', id: 'login-banner-cropper');
+
+        if (! $filename) {
+            \Flux::toast('Format gambar hero tidak valid.', variant: 'danger');
+            return;
+        }
+
+        $this->login_banners[] = $filename;
+        $this->persistLoginBanners();
+        \Flux::toast('Gambar hero login berhasil ditambahkan.', variant: 'success');
+    }
+
+    public function moveLoginBanner(int $index, string $direction): void
+    {
+        abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('settings.pwa.manage'), 403);
+
+        $targetIndex = $direction === 'up' ? $index - 1 : $index + 1;
+        if (! isset($this->login_banners[$index], $this->login_banners[$targetIndex])) {
+            return;
+        }
+
+        [$this->login_banners[$index], $this->login_banners[$targetIndex]] = [
+            $this->login_banners[$targetIndex],
+            $this->login_banners[$index],
+        ];
+        $this->login_banners = array_values($this->login_banners);
+        $this->persistLoginBanners();
+    }
+
+    public function removeLoginBanner(int $index): void
+    {
+        abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('settings.pwa.manage'), 403);
+
+        if (! isset($this->login_banners[$index])) {
+            return;
+        }
+
+        $path = $this->login_banners[$index];
+        if (is_string($path) && str_starts_with($path, 'pwa/')) {
+            Storage::disk('public')->delete($path);
+        }
+
+        unset($this->login_banners[$index]);
+        $this->login_banners = array_values($this->login_banners);
+        $this->persistLoginBanners();
+
+        \Flux::toast('Gambar hero login dihapus.', variant: 'success');
+    }
+
+    public function clearLoginBanners(): void
+    {
+        abort_unless(auth()->user()?->hasRole('Super Admin') || auth()->user()?->can('settings.pwa.manage'), 403);
+
+        foreach ($this->login_banners as $path) {
+            if (is_string($path) && str_starts_with($path, 'pwa/')) {
+                Storage::disk('public')->delete($path);
+            }
+        }
+
+        $this->login_banners = [];
+        $this->persistLoginBanners();
+
+        \Flux::toast('Semua gambar kustom dihapus. Halaman login kembali memakai 3 slide animasi bawaan.', variant: 'success');
+    }
+
+    private function persistLoginBanners(): void
+    {
+        if (empty($this->login_banners)) {
+            Setting::where('key', 'login_banners')->delete();
+        } else {
+            Setting::updateOrCreate(
+                ['key' => 'login_banners'],
+                ['value' => json_encode(array_values($this->login_banners))]
+            );
+        }
+
+        Setting::where('key', 'login_banner')->delete();
+        Cache::forget('setting_login_banners');
+        Cache::forget('setting_login_banner');
     }
 
     public function syncRobotsTxt(): void
@@ -196,6 +312,105 @@ new #[Lazy] class extends Component {
                                 <flux:input wire:model="theme_color_dark" placeholder="#18181b" class="w-full font-mono" />
                             </div>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/80 rounded-2xl p-5 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <flux:heading size="lg">Gambar Hero Halaman Login (Multi-Slide &amp; Animasi)</flux:heading>
+                        <flux:subheading>
+                            Unggah hingga 8 gambar untuk ditampilkan bergantian dengan animasi crossfade &amp; zoom halus. Jika kosong, tampil 3 slide ilustrasi animasi bawaan.
+                        </flux:subheading>
+                    </div>
+                    @if(count($login_banners) > 0)
+                        <flux:button
+                            type="button"
+                            wire:click="clearLoginBanners"
+                            wire:confirm="Hapus semua gambar kustom dan kembali ke 3 slide animasi bawaan?"
+                            variant="ghost"
+                            size="sm"
+                            icon="trash"
+                            class="text-rose-500 shrink-0"
+                        >
+                            Reset ke Bawaan
+                        </flux:button>
+                    @endif
+                </div>
+
+                @if(count($login_banners) > 0)
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        @foreach($login_banners as $idx => $bannerPath)
+                            <div wire:key="login-banner-{{ $idx }}-{{ md5($bannerPath) }}" class="group relative rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 overflow-hidden shadow-xs">
+                                <div class="aspect-video w-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                                    <img src="/storage/{{ ltrim($bannerPath, '/') }}" alt="Slide {{ $idx + 1 }}" class="w-full h-full object-cover" />
+                                </div>
+                                <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-black/60 text-white">
+                                    Slide {{ $idx + 1 }}
+                                </span>
+                                <div class="flex items-center justify-between gap-1 p-1.5 border-t border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80">
+                                    <div class="flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            wire:click="moveLoginBanner({{ $idx }}, 'up')"
+                                            @disabled($idx === 0)
+                                            title="Geser Kiri"
+                                            class="p-1 rounded-md text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-700 disabled:opacity-30 disabled:pointer-events-none"
+                                        >
+                                            <flux:icon.chevron-left class="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            wire:click="moveLoginBanner({{ $idx }}, 'down')"
+                                            @disabled($idx === count($login_banners) - 1)
+                                            title="Geser Kanan"
+                                            class="p-1 rounded-md text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-700 disabled:opacity-30 disabled:pointer-events-none"
+                                        >
+                                            <flux:icon.chevron-right class="w-3.5 h-3.5" />
+                                        </button>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        wire:click="removeLoginBanner({{ $idx }})"
+                                        title="Hapus Gambar"
+                                        class="p-1 rounded-md text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                    >
+                                        <flux:icon.trash class="w-3.5 h-3.5" />
+                                    </button>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @else
+                    <div class="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-white/70 dark:bg-zinc-900/50 px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">
+                        Belum ada gambar kustom. Halaman login saat ini menampilkan <strong>3 slide ilustrasi animasi bawaan</strong> (Topografi, Kanban, dan Analitik OKR).
+                    </div>
+                @endif
+
+                <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-1">
+                    <div class="flex items-center gap-3">
+                        <x-image-cropper
+                            id="login-banner-cropper"
+                            wire:model="new_login_banner"
+                            mode="button"
+                            default-ratio="16:9"
+                            label="Tambah Gambar Hero ({{ count($login_banners) }}/8)"
+                            accept="image/*"
+                        />
+                        <span wire:loading wire:target="new_login_banner" class="text-xs text-zinc-500 dark:text-zinc-400">
+                            Menyimpan gambar...
+                        </span>
+                    </div>
+
+                    <div class="w-full sm:w-52">
+                        <flux:input
+                            type="number"
+                            min="3"
+                            max="15"
+                            wire:model="login_slider_interval"
+                            label="Durasi Pergantian Slide (detik)"
+                        />
                     </div>
                 </div>
             </div>

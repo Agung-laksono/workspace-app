@@ -40,7 +40,7 @@
     }, (typeof window.imageCropperData === 'function' ? window.imageCropperData('{{ $wireModel }}', {{ $nameModelValue }}, '{{ $id }}') : {}))"
      x-init="$watch('isCropping', val => val ? Flux.modal('{{ $modalName }}').show() : (Flux.modal('{{ $modalName }}').close(), '{{ $mode }}' === 'icon' && resetCropper()))"
      @item-saved.window="resetCropper()"
-     @reset-cropper.window="resetCropper()"
+     @reset-cropper.window="if (!$event.detail?.id || $event.detail.id === @js($id)) resetCropper()"
      class="relative w-full">
 
     <flux:modal name="{{ $modalName }}" class="md:w-[48rem]" style="max-width: 95vw;" x-on:close="cancelCrop()">

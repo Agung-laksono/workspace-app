@@ -27,6 +27,9 @@
     --color-accent: var(--color-sky-600);
     --color-accent-content: var(--color-sky-600);
     --color-accent-foreground: var(--color-white);
+    --login-accent: var(--color-sky-600);
+    --login-accent-hover: var(--color-sky-700);
+    --login-accent-foreground: var(--color-white);
 }
 
 @layer theme {
@@ -333,4 +336,55 @@ select:focus[data-flux-control] {
 }
 .rich-text-content *:last-child {
     margin-bottom: 0;
+}
+
+/* Login Hero Ken Burns & Ambient Animations */
+@keyframes login-ken-burns-a {
+    0% { transform: scale(1) translate3d(0, 0, 0); }
+    100% { transform: scale(1.1) translate3d(-1.5%, -1.5%, 0); }
+}
+@keyframes login-ken-burns-b {
+    0% { transform: scale(1.09) translate3d(-1.5%, 1%, 0); }
+    100% { transform: scale(1) translate3d(1%, -1%, 0); }
+}
+@keyframes login-ken-burns-c {
+    0% { transform: scale(1) translate3d(1%, 1%, 0); }
+    100% { transform: scale(1.08) translate3d(-1%, 0%, 0); }
+}
+@keyframes login-float-slow {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    50% { transform: translate3d(0, -8px, 0); }
+}
+@keyframes login-float-drift {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    50% { transform: translate3d(6px, -6px, 0) scale(1.03); }
+}
+
+.login-ken-burns-0 {
+    animation: login-ken-burns-a 14s ease-in-out infinite alternate;
+    will-change: transform;
+}
+.login-ken-burns-1 {
+    animation: login-ken-burns-b 14s ease-in-out infinite alternate;
+    will-change: transform;
+}
+.login-ken-burns-2 {
+    animation: login-ken-burns-c 14s ease-in-out infinite alternate;
+    will-change: transform;
+}
+.login-float-slow {
+    animation: login-float-slow 7s ease-in-out infinite;
+}
+.login-float-drift {
+    animation: login-float-drift 9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .login-ken-burns-0,
+    .login-ken-burns-1,
+    .login-ken-burns-2,
+    .login-float-slow,
+    .login-float-drift {
+        animation: none !important;
+    }
 }
