@@ -241,14 +241,10 @@
                 </div>
 
                 {{-- Lower Form Content Area (-mt-1 eliminates any 1px sub-pixel hairline seam) --}}
-                <div class="relative z-10 -mt-1 flex-1 flex flex-col justify-between px-6 sm:px-8 pt-0 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-6 bg-white dark:bg-zinc-950 sm:dark:bg-zinc-900">
+                <div class="relative z-10 -mt-1 flex-1 flex flex-col justify-between px-6 sm:px-8 pt-0 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-7 bg-white dark:bg-zinc-950 sm:dark:bg-zinc-900">
                     <div class="flex-1 flex flex-col">
                         {{ $slot }}
                     </div>
-
-                    <p class="text-center text-[11px] text-zinc-400 dark:text-zinc-500 pt-3 shrink-0">
-                        &copy; {{ date('Y') }} {{ $appName }}
-                    </p>
                 </div>
             </div>
         </div>

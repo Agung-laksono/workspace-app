@@ -36,7 +36,8 @@ class LoginHeroSliderTest extends TestCase
             ->assertSee('login-ken-burns-2', false)
             ->assertSee('aria-label="Slide 1"', false)
             ->assertSee('aria-label="Slide 2"', false)
-            ->assertSee('aria-label="Slide 3"', false);
+            ->assertSee('aria-label="Slide 3"', false)
+            ->assertDontSee('&copy; '.date('Y'), false);
     }
 
     public function test_login_page_renders_multiple_custom_banners_with_ken_burns_animation(): void

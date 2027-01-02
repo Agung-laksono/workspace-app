@@ -388,3 +388,12 @@ select:focus[data-flux-control] {
         animation: none !important;
     }
 }
+
+/* Keep Flux mobile sidebar & backdrop above sticky sub-headers and toolbars */
+[data-flux-sidebar-backdrop] {
+    z-index: 115 !important;
+}
+
+[data-flux-sidebar][data-flux-sidebar-on-mobile] {
+    z-index: 120 !important;
+}

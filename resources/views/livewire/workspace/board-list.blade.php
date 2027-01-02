@@ -27,7 +27,7 @@
 
                 {{-- Action menu (top-right) --}}
                 @if($canManage)
-                <div class="absolute top-3 right-3 z-20" @click.stop>
+                <div class="absolute top-3 right-3 z-[12]" @click.stop>
                     <flux:dropdown>
                         <button class="w-8 h-8 flex items-center justify-center rounded-lg bg-white/80 dark:bg-zinc-800/80 backdrop-blur-sm border border-zinc-200/70 dark:border-zinc-700/70 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-white dark:hover:bg-zinc-700 shadow-sm transition-all opacity-100 lg:opacity-0 group-hover:opacity-100">
                             <flux:icon.ellipsis-horizontal class="w-4 h-4" />

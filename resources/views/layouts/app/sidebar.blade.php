@@ -35,7 +35,7 @@
                   }
               }
           ">
-        <flux:sidebar sticky collapsible class="border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+        <flux:sidebar sticky collapsible class="max-lg:z-[120]! border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
             <flux:sidebar.header class="in-data-flux-sidebar-collapsed-desktop:flex-col in-data-flux-sidebar-collapsed-desktop:items-center in-data-flux-sidebar-collapsed-desktop:gap-2">
                 <a href="{{ route('workspaces.index') }}" class="flex items-center gap-2.5 px-1 min-w-0 flex-1 in-data-flux-sidebar-collapsed-desktop:px-0 in-data-flux-sidebar-collapsed-desktop:flex-none" wire:navigate>
                     <div class="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm overflow-hidden">
@@ -54,7 +54,7 @@
                         <button type="button"
                                 @click="$dispatch('open-notifications-modal')"
                                 aria-label="Notifikasi"
-                                class="relative inline-flex items-center justify-center size-8 rounded-lg transition-colors cursor-pointer text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800"
+                                class="relative hidden lg:inline-flex items-center justify-center size-8 rounded-lg transition-colors cursor-pointer text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800"
                                 :class="unreadCount > 0 ? 'bell-has-unread' : ''">
                             <flux:icon.bell class="size-4.5" />
                             <span x-show="unreadCount > 0"
@@ -150,7 +150,8 @@
             </div>
 
             <!-- Desktop User Menu -->
-            <flux:dropdown position="top" align="start">
+            <div class="hidden lg:block">
+                <flux:dropdown position="top" align="start">
                 <flux:sidebar.profile
                     :name="auth()->user()->name"
                     :initials="auth()->user()->initials()"
@@ -188,7 +189,8 @@
                         </flux:menu.item>
                     </form>
                 </flux:menu>
-            </flux:dropdown>
+                </flux:dropdown>
+            </div>
         </flux:sidebar>
 
         @unless(request()->routeIs('workspaces.show'))
@@ -208,7 +210,10 @@
                     class="relative p-2 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
                     :class="unreadCount > 0 ? 'bell-has-unread' : ''">
                 <flux:icon.bell class="w-5 h-5" />
-                <span x-show="unreadCount > 0" x-cloak class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500"></span>
+                <span x-show="unreadCount > 0"
+                      x-text="unreadCount > 99 ? '99+' : unreadCount"
+                      x-cloak
+                      class="absolute top-0.5 right-0.5 inline-flex items-center justify-center px-1 min-w-[16px] h-4 text-[10px] font-bold leading-none rounded-full bg-red-500 text-white ring-2 ring-white dark:ring-zinc-900 tabular-nums"></span>
             </button>
 
             <flux:dropdown position="top" align="end">

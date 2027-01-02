@@ -47,7 +47,7 @@
         else if (current < lastScroll) { show = true; }
         lastScroll = current;
      "
-     class="sticky top-0 z-[40] flex items-center justify-between gap-2 sm:gap-4 bg-white dark:bg-zinc-900 px-4 py-2 sm:px-5 sm:h-12 sm:py-0 border-b border-zinc-200 dark:border-zinc-800 rounded-none shadow-none transition-transform duration-300"
+     class="sticky top-0 z-[15] flex items-center justify-between gap-2 sm:gap-4 bg-white dark:bg-zinc-900 px-4 py-2 sm:px-5 sm:h-12 sm:py-0 border-b border-zinc-200 dark:border-zinc-800 rounded-none shadow-none transition-transform duration-300"
      :class="show ? 'translate-y-0' : '-translate-y-full'">
 
     @if($title)
